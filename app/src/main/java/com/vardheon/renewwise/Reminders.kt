@@ -16,35 +16,55 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
 private const val CHANNEL_ID = "renewals"
 
-/** Runs once a day, checks every document and notifies on the reminder days (30, 7, 1 and 0 days before expiry). */
+/** Hour of the day (24-hour clock) when reminders go out. Android may run the check a little later. */
+const val REMINDER_HOUR = 9
+
+/**
+ * Runs once a day and sends the reminder due for each document (see [reminderStage]).
+ * Each reminder is sent once; the sent keys are stored so a repeat run never duplicates it.
+ */
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val today = LocalDate.now()
-        val vehicles = Store(applicationContext).loadVehicles()
+        val store = Store(applicationContext)
+        val vehicles = store.loadVehicles()
         createChannel(applicationContext)
+
+        val sent = store.loadNotified().toMutableSet()
+        val liveDocIds = vehicles.flatMap { it.docs }.map { it.id }.toSet()
+        sent.retainAll { key -> key.substringBefore('|') in liveDocIds }
+
         vehicles.forEach { vehicle ->
             vehicle.docs.forEach { doc ->
-                if (doc.daysLeft(today) in REMINDER_DAYS) {
-                    val headline = "${doc.type.short} ${doc.statusSentence(today)}"
-                    val vehicleLine = if (vehicle.regNumber.isBlank()) vehicle.name else "${vehicle.name} · ${vehicle.regNumber}"
-                    notify(
-                        id = (vehicle.id + doc.id).hashCode(),
-                        title = headline.replaceFirstChar { it.uppercase() },
-                        text = "$vehicleLine\nExpiry date: ${doc.expiry.format(PRETTY_DATE)}",
-                    )
-                }
+                val stage = doc.reminderStage(today) ?: return@forEach
+                val key = doc.reminderKey(stage)
+                if (key in sent) return@forEach
+                val headline = "${doc.type.short} ${doc.statusSentence(today)}"
+                val vehicleLine = if (vehicle.regNumber.isBlank()) vehicle.name else "${vehicle.name} · ${vehicle.regNumber}"
+                val numberLine = if (doc.number.isBlank()) "" else "\nNo. ${doc.number}"
+                val shown = notify(
+                    id = key.hashCode(),
+                    title = headline.replaceFirstChar { it.uppercase() },
+                    text = "$vehicleLine\nExpiry date: ${doc.expiry.format(PRETTY_DATE)}$numberLine",
+                )
+                // Only mark sent when the notification actually showed, so a missing permission is retried later.
+                if (shown) sent += key
             }
         }
+        store.saveNotified(sent)
         return Result.success()
     }
 
-    private fun notify(id: Int, title: String, text: String) {
-        if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    private fun notify(id: Int, title: String, text: String): Boolean {
+        if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val openApp = PendingIntent.getActivity(
             applicationContext,
             id,
@@ -62,12 +82,13 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(applicationContext).notify(id, n)
+        return true
     }
 
     private fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(CHANNEL_ID, "Renewal reminders", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Reminders 30, 7 and 1 day before a vehicle document expires, and on the expiry day"
+            description = "Reminders before a vehicle document expires, and on or after the expiry day"
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
@@ -76,9 +97,16 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 object Reminders {
     private const val WORK_NAME = "daily-renewal-check"
 
-    /** Schedules one check per day. Safe to call on every app start: keeps the existing schedule. */
-    fun schedule(context: Context) {
-        val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+    /**
+     * Schedules one check a day at about [REMINDER_HOUR]. Safe to call on every app start:
+     * it replaces the schedule so the first run lands at the next 9 AM.
+     */
+    fun schedule(context: Context, now: LocalDateTime = LocalDateTime.now()) {
+        var next = now.toLocalDate().atTime(LocalTime.of(REMINDER_HOUR, 0))
+        if (!next.isAfter(now)) next = next.plusDays(1)
+        val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
+            .setInitialDelay(Duration.between(now, next).toMillis(), TimeUnit.MILLISECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.REPLACE, request)
     }
 }

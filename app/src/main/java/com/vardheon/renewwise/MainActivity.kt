@@ -1,9 +1,11 @@
 package com.vardheon.renewwise
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -29,21 +31,28 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,11 +72,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.time.Instant
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.time.ZoneOffset
 import java.util.UUID
 
-private val dateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-uuuu")
 private val headerGradient = Brush.verticalGradient(listOf(Brand.Blue, Brand.BlueDeep))
 private val cardShape = RoundedCornerShape(20.dp)
 
@@ -86,18 +95,50 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(store: Store) {
     val context = LocalContext.current
     var vehicles by remember { mutableStateOf(store.loadVehicles()) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAddVehicle by remember { mutableStateOf(false) }
+    var editingVehicle by remember { mutableStateOf(false) }
     var showAddDoc by remember { mutableStateOf(false) }
+    var editingDocId by remember { mutableStateOf<String?>(null) }
+    var renewingDocId by remember { mutableStateOf<String?>(null) }
+    var showBackup by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<List<Vehicle>?>(null) }
     val today = LocalDate.now()
 
     fun save(list: List<Vehicle>) {
         vehicles = list
         store.saveVehicles(list)
+    }
+
+    fun updateDoc(vehicleId: String, docId: String, change: (Doc) -> Doc) {
+        save(vehicles.map { v ->
+            if (v.id == vehicleId) v.copy(docs = v.docs.map { d -> if (d.id == docId) change(d) else d }) else v
+        })
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            val written = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(Store.encodeBackup(vehicles).toByteArray(Charsets.UTF_8))
+                    true
+                } ?: false
+            }.getOrDefault(false)
+            toast(context, if (written) "Backup saved" else "Could not save the backup")
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val parsed = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { Store.decodeBackup(it.readText()) }
+            }.getOrNull()
+            if (parsed == null) toast(context, "That file is not a RenewWise backup") else pendingImport = parsed
+        }
     }
 
     // Android 13+ needs permission to show reminder notifications.
@@ -117,13 +158,17 @@ fun AppRoot(store: Store) {
             today = today,
             onOpen = { selectedId = it },
             onAdd = { showAddVehicle = true },
+            onBackup = { showBackup = true },
         )
     } else {
         VehicleScreen(
             vehicle = selected,
             today = today,
             onBack = { selectedId = null },
+            onEdit = { editingVehicle = true },
             onAddDoc = { showAddDoc = true },
+            onEditDoc = { editingDocId = it },
+            onRenewDoc = { renewingDocId = it },
             onDeleteDoc = { docId ->
                 save(vehicles.map { v ->
                     if (v.id == selected.id) v.copy(docs = v.docs.filter { it.id != docId }) else v
@@ -137,7 +182,10 @@ fun AppRoot(store: Store) {
     }
 
     if (showAddVehicle) {
-        AddVehicleDialog(
+        VehicleDialog(
+            title = "Add vehicle",
+            initialName = "",
+            initialReg = "",
             onDismiss = { showAddVehicle = false },
             onSave = { name, reg ->
                 save(vehicles + Vehicle(UUID.randomUUID().toString(), name, reg, emptyList()))
@@ -145,17 +193,108 @@ fun AppRoot(store: Store) {
             },
         )
     }
+    if (editingVehicle && selected != null) {
+        VehicleDialog(
+            title = "Edit vehicle",
+            initialName = selected.name,
+            initialReg = selected.regNumber,
+            onDismiss = { editingVehicle = false },
+            onSave = { name, reg ->
+                save(vehicles.map { if (it.id == selected.id) it.copy(name = name, regNumber = reg) else it })
+                editingVehicle = false
+            },
+        )
+    }
     if (showAddDoc && selected != null) {
-        AddDocDialog(
+        DocDialog(
+            title = "Add document",
+            showFields = true,
             onDismiss = { showAddDoc = false },
-            onSave = { type, expiry ->
+            onSave = { type, number, expiry ->
                 save(vehicles.map { v ->
-                    if (v.id == selected.id) v.copy(docs = v.docs + Doc(UUID.randomUUID().toString(), type, expiry)) else v
+                    if (v.id == selected.id) v.copy(docs = v.docs + Doc(UUID.randomUUID().toString(), type, expiry, number)) else v
                 })
                 showAddDoc = false
             },
         )
     }
+    val editDoc = selected?.docs?.firstOrNull { it.id == editingDocId }
+    if (selected != null && editDoc != null) {
+        DocDialog(
+            title = "Edit document",
+            initialType = editDoc.type,
+            initialNumber = editDoc.number,
+            initialExpiry = editDoc.expiry,
+            showFields = true,
+            onDismiss = { editingDocId = null },
+            onSave = { type, number, expiry ->
+                updateDoc(selected.id, editDoc.id) { it.copy(type = type, number = number, expiry = expiry) }
+                editingDocId = null
+            },
+        )
+    }
+    val renewDoc = selected?.docs?.firstOrNull { it.id == renewingDocId }
+    if (selected != null && renewDoc != null) {
+        // Suggest one year on from the later of today and the current expiry.
+        val suggested = maxOf(renewDoc.expiry, today).plusYears(1)
+        DocDialog(
+            title = "Renew ${renewDoc.type.short}",
+            initialExpiry = suggested,
+            showFields = false,
+            onDismiss = { renewingDocId = null },
+            onSave = { _, _, expiry ->
+                updateDoc(selected.id, renewDoc.id) { it.renewed(expiry, today) }
+                renewingDocId = null
+            },
+        )
+    }
+
+    if (showBackup) {
+        AlertDialog(
+            onDismissRequest = { showBackup = false },
+            title = { Text("Backup", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Your data stays on this phone. Save a backup file to keep it safe or move it to a new phone. " +
+                        "Restoring a backup replaces the vehicles on this phone.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBackup = false
+                    exportLauncher.launch("renewwise-backup-${today}.json")
+                }) { Text("Save backup") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showBackup = false
+                    importLauncher.launch(arrayOf("*/*"))
+                }) { Text("Restore") }
+            },
+        )
+    }
+    pendingImport?.let { incoming ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("Restore this backup?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("This replaces the vehicles on this phone with the ${incoming.size} in the backup. This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    save(incoming)
+                    selectedId = null
+                    pendingImport = null
+                    toast(context, "Backup restored")
+                }) { Text("Replace") }
+            },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun toast(context: Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
 
 // ---------- Home ----------
@@ -166,11 +305,13 @@ fun HomeScreen(
     today: LocalDate,
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
+    onBackup: () -> Unit,
 ) {
     val allDocs = vehicles.flatMap { it.docs }
     val expired = allDocs.count { it.status(today) == Status.EXPIRED }
     val soon = allDocs.count { it.status(today) == Status.DUE_SOON }
     val valid = allDocs.size - expired - soon
+    val next = nextRenewal(vehicles, today)
 
     Scaffold(
         containerColor = Brand.Surface,
@@ -190,7 +331,14 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                HomeHeader(vehicles.size, expired, soon, valid)
+                HomeHeader(vehicles.size, expired, soon, valid, onBackup)
+            }
+            if (next != null) {
+                item {
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        NextRenewalCard(next, today, onClick = { onOpen(next.vehicle.id) })
+                    }
+                }
             }
             if (vehicles.isEmpty()) {
                 item { EmptyState(onAdd) }
@@ -205,21 +353,28 @@ fun HomeScreen(
 }
 
 @Composable
-fun HomeHeader(vehicles: Int, expired: Int, soon: Int, valid: Int) {
+fun HomeHeader(vehicles: Int, expired: Int, soon: Int, valid: Int, onBackup: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
             .background(headerGradient)
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 24.dp),
     ) {
-        Text("RenewWise", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(
-            if (vehicles == 0) "Never miss a vehicle renewal again" else "$vehicles vehicle${if (vehicles == 1) "" else "s"} tracked",
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color.White.copy(alpha = 0.85f),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("RenewWise", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(
+                    if (vehicles == 0) "Never miss a vehicle renewal again" else "$vehicles vehicle${if (vehicles == 1) "" else "s"} tracked",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
+            }
+            TextButton(onClick = onBackup) {
+                Text("Backup", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile("Expired", expired)
@@ -240,6 +395,36 @@ fun RowScope.StatTile(label: String, count: Int) {
     ) {
         Text("$count", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
         Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.9f))
+    }
+}
+
+@Composable
+fun NextRenewalCard(up: Upcoming, today: LocalDate, onClick: () -> Unit) {
+    val s = up.doc.status(today)
+    ElevatedCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape,
+        colors = CardDefaults.elevatedCardColors(containerColor = Color.White),
+    ) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(6.dp).fillMaxHeight().background(s.color()))
+            Column(Modifier.weight(1f).padding(18.dp)) {
+                Text("Next renewal", style = MaterialTheme.typography.labelMedium, color = Brand.Muted)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${up.doc.type.label} · ${up.vehicle.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    up.doc.statusSentence(today).replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = s.color(),
+                )
+            }
+        }
     }
 }
 
@@ -268,7 +453,7 @@ fun EmptyState(onAdd: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Track insurance, PUC, fitness, permit and road tax in one place. RenewWise reminds you 30, 7 and 1 day before each one expires.",
+            "Track insurance, PUC, fitness, permit and road tax in one place. RenewWise reminds you before each one expires.",
             style = MaterialTheme.typography.bodyMedium,
             color = Brand.Muted,
             textAlign = TextAlign.Center,
@@ -327,7 +512,10 @@ fun VehicleScreen(
     vehicle: Vehicle,
     today: LocalDate,
     onBack: () -> Unit,
+    onEdit: () -> Unit,
     onAddDoc: () -> Unit,
+    onEditDoc: (String) -> Unit,
+    onRenewDoc: (String) -> Unit,
     onDeleteDoc: (String) -> Unit,
     onDeleteVehicle: () -> Unit,
 ) {
@@ -351,7 +539,7 @@ fun VehicleScreen(
             contentPadding = PaddingValues(bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { VehicleHeader(vehicle, worst, onBack) }
+            item { VehicleHeader(vehicle, worst, onBack, onEdit) }
             if (vehicle.docs.isEmpty()) {
                 item {
                     Text(
@@ -364,7 +552,13 @@ fun VehicleScreen(
             }
             items(vehicle.docs.sortedBy { it.expiry }, key = { it.id }) { d ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                    DocCard(d, today, onDelete = { onDeleteDoc(d.id) })
+                    DocCard(
+                        d = d,
+                        today = today,
+                        onEdit = { onEditDoc(d.id) },
+                        onRenew = { onRenewDoc(d.id) },
+                        onDelete = { onDeleteDoc(d.id) },
+                    )
                 }
             }
             item {
@@ -388,17 +582,21 @@ fun VehicleScreen(
 }
 
 @Composable
-fun VehicleHeader(vehicle: Vehicle, worst: Status?, onBack: () -> Unit) {
+fun VehicleHeader(vehicle: Vehicle, worst: Status?, onBack: () -> Unit, onEdit: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
             .background(headerGradient)
             .statusBarsPadding()
-            .padding(start = 8.dp, end = 20.dp, bottom = 24.dp),
+            .padding(start = 8.dp, end = 8.dp, bottom = 24.dp),
     ) {
-        TextButton(onClick = onBack) { Text("← Back", color = Color.White) }
-        Column(Modifier.padding(start = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("← Back", color = Color.White) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onEdit) { Text("Edit", color = Color.White, fontWeight = FontWeight.SemiBold) }
+        }
+        Column(Modifier.padding(start = 12.dp, end = 12.dp)) {
             Text(vehicle.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
             Text(
                 vehicle.regNumber.ifBlank { "No registration number" },
@@ -420,9 +618,11 @@ fun VehicleHeader(vehicle: Vehicle, worst: Status?, onBack: () -> Unit) {
 }
 
 @Composable
-fun DocCard(d: Doc, today: LocalDate, onDelete: () -> Unit) {
+fun DocCard(d: Doc, today: LocalDate, onEdit: () -> Unit, onRenew: () -> Unit, onDelete: () -> Unit) {
     val s = d.status(today)
     val color = s.color()
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = cardShape,
@@ -459,11 +659,50 @@ fun DocCard(d: Doc, today: LocalDate, onDelete: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = Brand.Muted,
                 )
-                TextButton(onClick = onDelete, contentPadding = PaddingValues(0.dp)) {
-                    Text("Remove", color = Brand.Muted, style = MaterialTheme.typography.labelLarge)
+                if (d.number.isNotBlank()) {
+                    Text("No. ${d.number}", style = MaterialTheme.typography.bodySmall, color = Brand.Muted)
+                }
+                if (d.history.isNotEmpty()) {
+                    TextButton(onClick = { showHistory = !showHistory }, contentPadding = PaddingValues(0.dp)) {
+                        Text(
+                            if (showHistory) "Hide history" else "History (${d.history.size})",
+                            color = Brand.Blue,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    if (showHistory) {
+                        d.history.asReversed().forEach { r ->
+                            Text(
+                                "Ended ${r.expiry.format(PRETTY_DATE)} · renewed ${r.renewedOn.format(PRETTY_DATE)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Brand.Muted,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onRenew, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("Renew", color = Brand.Blue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                    }
+                    TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("Edit", color = Brand.Muted, style = MaterialTheme.typography.labelLarge)
+                    }
+                    TextButton(onClick = { confirmRemove = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("Remove", color = Brand.Muted, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
+    }
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text("Remove ${d.type.label}?") },
+            text = { Text("This removes this document and its renewal history from this phone.") },
+            confirmButton = { TextButton(onClick = { confirmRemove = false; onDelete() }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -490,12 +729,12 @@ private fun Status?.pillText(): String = when (this) {
 // ---------- Dialogs ----------
 
 @Composable
-fun AddVehicleDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var reg by remember { mutableStateOf("") }
+fun VehicleDialog(title: String, initialName: String, initialReg: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    var name by remember { mutableStateOf(initialName) }
+    var reg by remember { mutableStateOf(initialReg) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add vehicle", fontWeight = FontWeight.Bold) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 OutlinedTextField(
@@ -520,43 +759,87 @@ fun AddVehicleDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     )
 }
 
+/**
+ * Add, edit or renew a document. [showFields] shows the type and number inputs; renewing only asks for the new expiry.
+ */
 @Composable
-fun AddDocDialog(onDismiss: () -> Unit, onSave: (DocType, LocalDate) -> Unit) {
-    var type by remember { mutableStateOf(DocType.INSURANCE) }
-    var dateText by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+fun DocDialog(
+    title: String,
+    initialType: DocType = DocType.INSURANCE,
+    initialNumber: String = "",
+    initialExpiry: LocalDate? = null,
+    showFields: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (DocType, String, LocalDate) -> Unit,
+) {
+    var type by remember { mutableStateOf(initialType) }
+    var number by remember { mutableStateOf(initialNumber) }
+    var expiry by remember { mutableStateOf(initialExpiry) }
+    var showPicker by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add document", fontWeight = FontWeight.Bold) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
-            Column {
-                DocType.entries.forEach { t ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { type = t }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = type == t, onClick = { type = t })
-                        Text(t.label)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (showFields) {
+                    DocType.entries.forEach { t ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { type = t }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = type == t, onClick = { type = t })
+                            Text(t.label)
+                        }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = number,
+                        onValueChange = { number = it },
+                        label = { Text("Policy or certificate number (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(14.dp))
                 }
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = dateText,
-                    onValueChange = { dateText = it; error = null },
-                    label = { Text("Expiry date") },
-                    placeholder = { Text("DD-MM-YYYY") },
-                    isError = error != null,
-                    supportingText = { Text(error ?: "For example 31-03-2027") },
-                    singleLine = true,
-                )
+                Text("Expiry date", style = MaterialTheme.typography.labelMedium, color = Brand.Muted)
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(expiry?.format(PRETTY_DATE) ?: "Choose date")
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val parsed = runCatching { LocalDate.parse(dateText.trim(), dateFormat) }.getOrNull()
-                if (parsed == null) error = "Use DD-MM-YYYY, for example 31-03-2027" else onSave(type, parsed)
-            }) { Text("Save") }
+            TextButton(enabled = expiry != null, onClick = { expiry?.let { onSave(type, number.trim(), it) } }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+    if (showPicker) {
+        ExpiryPicker(
+            initial = expiry,
+            onDismiss = { showPicker = false },
+            onPick = {
+                expiry = it
+                showPicker = false
+            },
+        )
+    }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExpiryPicker(initial: LocalDate?, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+    val state = rememberDatePickerState(initialSelectedDateMillis = (initial ?: LocalDate.now()).toUtcMillis())
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { state.selectedDateMillis?.let { onPick(it.toLocalDate()) } }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        DatePicker(state = state)
+    }
+}
+
+// The date picker works in UTC midnights, so convert with UTC to keep the chosen day.
+private fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+private fun Long.toLocalDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
