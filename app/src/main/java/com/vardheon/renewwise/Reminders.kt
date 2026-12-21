@@ -3,7 +3,9 @@ package com.vardheon.renewwise
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -27,16 +29,13 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         createChannel(applicationContext)
         vehicles.forEach { vehicle ->
             vehicle.docs.forEach { doc ->
-                val left = doc.daysLeft(today)
-                if (left in REMINDER_DAYS) {
+                if (doc.daysLeft(today) in REMINDER_DAYS) {
+                    val headline = "${doc.type.short} ${doc.statusSentence(today)}"
+                    val vehicleLine = if (vehicle.regNumber.isBlank()) vehicle.name else "${vehicle.name} · ${vehicle.regNumber}"
                     notify(
                         id = (vehicle.id + doc.id).hashCode(),
-                        title = "${doc.type.label} for ${vehicle.name}",
-                        text = when {
-                            left < 0L -> "Expired ${-left} day(s) ago. Renew now."
-                            left == 0L -> "Expires today."
-                            else -> "Expires in $left day(s) (${vehicle.regNumber})."
-                        },
+                        title = headline.replaceFirstChar { it.uppercase() },
+                        text = "$vehicleLine\nExpiry date: ${doc.expiry.format(PRETTY_DATE)}",
                     )
                 }
             }
@@ -46,11 +45,20 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     private fun notify(id: Int, title: String, text: String) {
         if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val openApp = PendingIntent.getActivity(
+            applicationContext,
+            id,
+            Intent(applicationContext, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val n = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(applicationContext, R.color.brand_blue))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(openApp)
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(applicationContext).notify(id, n)
@@ -58,7 +66,9 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     private fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val channel = NotificationChannel(CHANNEL_ID, "Renewal reminders", NotificationManager.IMPORTANCE_DEFAULT)
+        val channel = NotificationChannel(CHANNEL_ID, "Renewal reminders", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Reminders 30, 7 and 1 day before a vehicle document expires, and on the expiry day"
+        }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 }
