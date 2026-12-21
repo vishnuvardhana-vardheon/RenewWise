@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -385,16 +387,29 @@ fun DocCard(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        DocAction(tr("Renew"), MaterialTheme.colorScheme.primary, bold = true, onClick = onRenew)
-                        DocAction(tr("Edit"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = onEdit)
-                        DocAction(tr("Attach"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = onAttach)
-                        if (!d.isLifetime) DocAction(tr("Calendar"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = onCalendar)
-                        DocAction(tr("Remove"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = { confirmRemove = true })
-                    }
-                    renewLink(vehicle, d)?.let { link ->
-                        TextButton(onClick = { onLink(link) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            Text(tr(link.label) + " ↗", style = MaterialTheme.typography.labelLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            renewLink(vehicle, d)?.let { link ->
+                                TextButton(onClick = { onLink(link) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                                    Text(tr(link.label) + " ↗", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                                Text("⋮", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(tr("Renew"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) },
+                                    onClick = { menu = false; onRenew() },
+                                )
+                                DropdownMenuItem(text = { Text(tr("Edit")) }, onClick = { menu = false; onEdit() })
+                                DropdownMenuItem(text = { Text(tr("Attach")) }, onClick = { menu = false; onAttach() })
+                                if (!d.isLifetime) DropdownMenuItem(text = { Text(tr("Calendar")) }, onClick = { menu = false; onCalendar() })
+                                DropdownMenuItem(text = { Text(tr("Remove")) }, onClick = { menu = false; confirmRemove = true })
+                            }
                         }
                     }
                 }
