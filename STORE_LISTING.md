@@ -14,6 +14,13 @@ RenewWise keeps every vehicle renewal date in one place so you never pay a late 
 - Get reminders 30, 7 and 1 day before expiry and on the expiry day (PUC: 14 and 3 days before, and on the day)
 - Choose when reminders arrive: 7 AM, 9 AM, 12 PM, 6 PM or 8 PM
 - Search vehicles by name, registration or policy number; the most urgent vehicle is always on top
+- Smart defaults: pick bike, car or commercial and see only the documents that apply; quick validity buttons (6 months to 5 years)
+- Attach photos or PDFs of each document, stored privately on your phone
+- Track what you paid for each renewal and see yearly and total spend
+- Reminder buttons: Renew, or Remind tomorrow. Send yourself a test reminder
+- Timeline view, dark mode, home-screen widget, share a vehicle summary, add expiry to your calendar
+- Optional app lock using your phone's screen lock
+- Available in English, Hindi, Kannada, Telugu and Tamil
 - Works fully offline. Your data stays on your phone. No ads, no account needed
 
 Free to use. No purchases in this version.

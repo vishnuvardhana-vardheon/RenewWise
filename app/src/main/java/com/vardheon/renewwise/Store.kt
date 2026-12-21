@@ -29,7 +29,20 @@ class Store(context: Context) {
         prefs.edit().putInt(KEY_HOUR, hour.coerceIn(0, 23)).apply()
     }
 
+    /** Forgets a sent reminder so the next daily check sends it again (used by "Remind tomorrow"). */
+    fun forgetNotified(key: String) {
+        saveNotified(loadNotified() - key)
+    }
+
+    fun loadAppLock(): Boolean = prefs.getBoolean(KEY_LOCK, false)
+    fun saveAppLock(on: Boolean) { prefs.edit().putBoolean(KEY_LOCK, on).apply() }
+
+    fun onboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDED, false)
+    fun saveOnboardingDone() { prefs.edit().putBoolean(KEY_ONBOARDED, true).apply() }
+
     companion object {
+        private const val KEY_LOCK = "app_lock"
+        private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_HOUR = "reminder_hour"
         private const val KEY_VEHICLES = "vehicles"
         private const val KEY_NOTIFIED = "notified"
@@ -65,6 +78,7 @@ class Store(context: Context) {
                     .put("id", v.id)
                     .put("name", v.name)
                     .put("reg", v.regNumber)
+                    .put("type", v.type.name)
                     .put("docs", docs))
             }
             return array
@@ -75,34 +89,47 @@ class Store(context: Context) {
                 val o = array.getJSONObject(i)
                 val docsArray = o.getJSONArray("docs")
                 val docs = (0 until docsArray.length()).map { j -> docFromJson(docsArray.getJSONObject(j)) }
-                Vehicle(o.getString("id"), o.getString("name"), o.optString("reg", ""), docs)
+                val type = runCatching { VehicleType.valueOf(o.optString("type", "CAR")) }.getOrDefault(VehicleType.CAR)
+                Vehicle(o.getString("id"), o.getString("name"), o.optString("reg", ""), docs, type)
             }
 
         private fun docToJson(d: Doc): JSONObject {
             val history = JSONArray()
             d.history.forEach {
-                history.put(JSONObject().put("expiry", it.expiry.toString()).put("renewed", it.renewedOn.toString()))
+                val r = JSONObject().put("expiry", it.expiry.toString()).put("renewed", it.renewedOn.toString())
+                it.cost?.let { c -> r.put("cost", c) }
+                history.put(r)
             }
+            val files = JSONArray()
+            d.attachments.forEach { files.put(it) }
             return JSONObject()
                 .put("id", d.id)
                 .put("type", d.type.name)
                 .put("expiry", d.expiry.toString())
                 .put("number", d.number)
                 .put("history", history)
+                .put("files", files)
         }
 
         private fun docFromJson(d: JSONObject): Doc {
             val h = d.optJSONArray("history") ?: JSONArray()
             val history = (0 until h.length()).map { i ->
                 val r = h.getJSONObject(i)
-                Renewal(LocalDate.parse(r.getString("expiry")), LocalDate.parse(r.getString("renewed")))
+                Renewal(
+                    LocalDate.parse(r.getString("expiry")),
+                    LocalDate.parse(r.getString("renewed")),
+                    if (r.has("cost")) r.getLong("cost") else null,
+                )
             }
+            val f = d.optJSONArray("files") ?: JSONArray()
+            val attachments = (0 until f.length()).map { i -> f.getString(i) }
             return Doc(
                 id = d.getString("id"),
                 type = DocType.valueOf(d.getString("type")),
                 expiry = LocalDate.parse(d.getString("expiry")),
                 number = d.optString("number", ""),
                 history = history,
+                attachments = attachments,
             )
         }
     }

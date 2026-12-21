@@ -10,17 +10,33 @@ import java.util.Locale
  * Defaults follow common practice in India: insurance and fitness are renewed well in advance,
  * PUC certificates are cheap and quick to get, so they get a shorter window.
  */
-enum class DocType(val label: String, val short: String, val leadDays: Set<Long>) {
-    INSURANCE("Insurance", "Insurance", setOf(30L, 7L, 1L, 0L)),
-    PUC("PUC (pollution certificate)", "PUC", setOf(14L, 3L, 0L)),
-    FITNESS("Fitness certificate", "Fitness", setOf(30L, 7L, 1L, 0L)),
-    PERMIT("Permit", "Permit", setOf(30L, 7L, 1L, 0L)),
-    ROAD_TAX("Road tax", "Road tax", setOf(30L, 7L, 1L, 0L)),
-    OTHER("Other document", "Document", setOf(30L, 7L, 1L, 0L)),
+enum class DocType(val label: String, val short: String, val leadDays: Set<Long>, val defaultMonths: Int) {
+    INSURANCE("Insurance", "Insurance", setOf(30L, 7L, 1L, 0L), 12),
+    PUC("PUC (pollution certificate)", "PUC", setOf(14L, 3L, 0L), 12),
+    FITNESS("Fitness certificate", "Fitness", setOf(30L, 7L, 1L, 0L), 24),
+    PERMIT("Permit", "Permit", setOf(30L, 7L, 1L, 0L), 60),
+    ROAD_TAX("Road tax", "Road tax", setOf(30L, 7L, 1L, 0L), 12),
+    OTHER("Other document", "Document", setOf(30L, 7L, 1L, 0L), 12),
 }
 
+/** What kind of vehicle it is. Decides which documents are offered: private bikes and cars need no fitness or permit. */
+enum class VehicleType(val label: String, val icon: String, val docTypes: List<DocType>) {
+    BIKE("Bike / scooter", "\uD83C\uDFCD\uFE0F", listOf(DocType.INSURANCE, DocType.PUC, DocType.ROAD_TAX, DocType.OTHER)),
+    CAR("Car", "\uD83D\uDE97", listOf(DocType.INSURANCE, DocType.PUC, DocType.ROAD_TAX, DocType.OTHER)),
+    COMMERCIAL("Commercial vehicle", "\uD83D\uDE9A", DocType.entries.toList()),
+}
+
+/** Expiry of a document valid for [months] months from [start]: one day short of the anniversary, as certificates are issued. */
+fun expiryAfter(start: LocalDate, months: Int): LocalDate = start.plusMonths(months.toLong()).minusDays(1)
+
+/** Validity choices offered as quick buttons when picking an expiry date, in months. */
+val VALIDITY_CHOICES = listOf(6, 12, 24, 36, 60)
+
+fun validityLabel(months: Int): String = if (months % 12 == 0) trf("%d yr", months / 12) else trf("%d mo", months)
+
 /** A past expiry that was renewed: the expiry date it had, and the day it was renewed. */
-data class Renewal(val expiry: LocalDate, val renewedOn: LocalDate)
+/** [cost] is what the user paid for the renewal, in rupees, when they chose to note it. */
+data class Renewal(val expiry: LocalDate, val renewedOn: LocalDate, val cost: Long? = null)
 
 data class Doc(
     val id: String,
@@ -30,9 +46,17 @@ data class Doc(
     val number: String = "",
     /** Earlier expiries, oldest first. */
     val history: List<Renewal> = emptyList(),
+    /** File names of photos or PDFs kept in the app's private folder (see Attachments). */
+    val attachments: List<String> = emptyList(),
 )
 
-data class Vehicle(val id: String, val name: String, val regNumber: String, val docs: List<Doc>)
+data class Vehicle(
+    val id: String,
+    val name: String,
+    val regNumber: String,
+    val docs: List<Doc>,
+    val type: VehicleType = VehicleType.CAR,
+)
 
 enum class Status { EXPIRED, DUE_SOON, OK }
 
@@ -61,22 +85,52 @@ fun Vehicle.worstStatus(today: LocalDate): Status? {
     return docs.map { it.status(today) }.minBy { it.ordinal }
 }
 
-fun daysText(n: Long): String = if (n == 1L) "1 day" else "$n days"
+fun daysText(n: Long): String = if (n == 1L) tr("1 day") else trf("%s days", n)
 
 /** Plain sentence for a document's state, e.g. "expires in 7 days". Used in the app and in notifications. */
 fun Doc.statusSentence(today: LocalDate): String {
     val left = daysLeft(today)
     return when {
-        left < 0 -> "expired ${daysText(-left)} ago"
-        left == 0L -> "expires today"
-        left <= DUE_SOON_DAYS -> "expires in ${daysText(left)}"
-        else -> "valid for ${daysText(left)}"
+        left < 0 -> trf("expired %s ago", daysText(-left))
+        left == 0L -> tr("expires today")
+        left <= DUE_SOON_DAYS -> trf("expires in %s", daysText(left))
+        else -> trf("valid for %s", daysText(left))
     }
 }
 
 /** Records a renewal: the current expiry moves into history and [newExpiry] takes over. */
-fun Doc.renewed(newExpiry: LocalDate, renewedOn: LocalDate): Doc =
-    copy(expiry = newExpiry, history = history + Renewal(expiry, renewedOn))
+fun Doc.renewed(newExpiry: LocalDate, renewedOn: LocalDate, cost: Long? = null): Doc =
+    copy(expiry = newExpiry, history = history + Renewal(expiry, renewedOn, cost))
+
+/** Rupees noted on renewals done in [year] across all of a vehicle's documents. */
+fun Vehicle.spentIn(year: Int): Long =
+    docs.flatMap { it.history }.filter { it.renewedOn.year == year }.sumOf { it.cost ?: 0L }
+
+/** Rupees noted on all renewals of a vehicle, ever. */
+fun Vehicle.spentTotal(): Long = docs.flatMap { it.history }.sumOf { it.cost ?: 0L }
+
+/** "₹1,234" with Indian digit grouping (12,34,567). */
+fun rupees(n: Long): String {
+    val s = n.toString()
+    if (s.length <= 3) return "\u20B9$s"
+    val head = s.dropLast(3).reversed().chunked(2).joinToString(",").reversed()
+    return "\u20B9$head,${s.takeLast(3)}"
+}
+
+/** Share text for one vehicle: registration, each document with its expiry date and number. */
+fun Vehicle.summaryText(today: LocalDate): String = buildString {
+    append(name)
+    if (regNumber.isNotBlank()) append(" · ").append(regNumber)
+    append('\n')
+    if (docs.isEmpty()) append(tr("No documents added yet.")).append('\n')
+    docs.sortedBy { it.expiry }.forEach { d ->
+        append("• ").append(tr(d.type.short)).append(": ").append(d.expiry.format(PRETTY_DATE))
+        append(" (").append(d.statusSentence(today)).append(')')
+        if (d.number.isNotBlank()) append(" ").append(tr("No.")).append(' ').append(d.number)
+        append('\n')
+    }
+    append(tr("— via RenewWise"))
+}
 
 /**
  * The lead day whose reminder is due today, or null when none is.
@@ -118,3 +172,17 @@ fun List<Vehicle>.search(query: String): List<Vehicle> {
             v.docs.any { it.number.squash().contains(q) || it.type.short.squash().contains(q) }
     }
 }
+
+/** Every document across all vehicles, soonest expiry first (expired ones come first). Used by the timeline view. */
+fun timeline(vehicles: List<Vehicle>): List<Upcoming> =
+    vehicles.flatMap { v -> v.docs.map { Upcoming(v, it) } }.sortedBy { it.doc.expiry }
+
+/** How much of a document's usual validity is left, 0..1, for the progress ring. Expired is 0. */
+fun Doc.remainingFraction(today: LocalDate): Float {
+    val left = daysLeft(today)
+    if (left <= 0) return 0f
+    val total = (defaultMonthsDays(type)).toFloat()
+    return (left / total).coerceIn(0f, 1f)
+}
+
+private fun defaultMonthsDays(t: DocType): Long = t.defaultMonths * 30L

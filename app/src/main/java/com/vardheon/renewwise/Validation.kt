@@ -25,12 +25,12 @@ object Registration {
     /** Live check of a registration number. Empty input is neutral: the field is optional. */
     fun check(raw: String): Check {
         val s = normalize(raw)
-        if (s.isEmpty()) return Check(null, "Optional. Example: KA01AB1234")
-        if (BHARAT.matches(s)) return Check(true, "Looks valid (BH series)")
-        val m = STANDARD.matchEntire(s) ?: return Check(false, "Check the format. Example: KA01AB1234")
+        if (s.isEmpty()) return Check(null, tr("Optional. Example: KA01AB1234"))
+        if (BHARAT.matches(s)) return Check(true, tr("Looks valid (BH series)"))
+        val m = STANDARD.matchEntire(s) ?: return Check(false, tr("Check the format. Example: KA01AB1234"))
         val state = m.groupValues[1]
-        if (state !in STATE_CODES) return Check(false, "“$state” is not an Indian state code")
-        return Check(true, "Looks valid")
+        if (state !in STATE_CODES) return Check(false, trf("“%s” is not an Indian state code", state))
+        return Check(true, tr("Looks valid"))
     }
 
     /** True when another vehicle already uses this registration number. */
@@ -43,15 +43,15 @@ object Registration {
 
 /** Live check of an expiry date: flags dates that are probably typos. Past dates are fine, they mean "expired". */
 fun checkExpiry(expiry: LocalDate?, today: LocalDate): Check {
-    if (expiry == null) return Check(null, "Pick the date printed on the document")
+    if (expiry == null) return Check(null, tr("Pick the date printed on the document"))
     if (expiry.isAfter(today.plusYears(MAX_YEARS_AHEAD))) {
-        return Check(false, "That is more than $MAX_YEARS_AHEAD years away. Check the year.")
+        return Check(false, trf("That is more than %d years away. Check the year.", MAX_YEARS_AHEAD))
     }
     val days = java.time.temporal.ChronoUnit.DAYS.between(today, expiry)
     val sentence = when {
-        days < 0 -> "Already expired ${daysText(-days)} ago"
-        days == 0L -> "Expires today"
-        else -> "Valid for ${daysText(days)}"
+        days < 0 -> trf("Already expired %s ago", daysText(-days))
+        days == 0L -> tr("Expires today")
+        else -> trf("Valid for %s", daysText(days))
     }
     return Check(days >= 0, sentence)
 }
