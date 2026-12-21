@@ -2,13 +2,16 @@ package com.vardheon.renewwise
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -85,6 +88,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Let the blue header run under the status bar; the header already pads itself by the status bar height.
+        enableEdgeToEdge()
         store = Store(this)
         Reminders.schedule(this)
         setContent {
@@ -186,6 +191,8 @@ fun AppRoot(store: Store) {
             title = "Add vehicle",
             initialName = "",
             initialReg = "",
+            vehicles = vehicles,
+            editingId = null,
             onDismiss = { showAddVehicle = false },
             onSave = { name, reg ->
                 save(vehicles + Vehicle(UUID.randomUUID().toString(), name, reg, emptyList()))
@@ -198,6 +205,8 @@ fun AppRoot(store: Store) {
             title = "Edit vehicle",
             initialName = selected.name,
             initialReg = selected.regNumber,
+            vehicles = vehicles,
+            editingId = selected.id,
             onDismiss = { editingVehicle = false },
             onSave = { name, reg ->
                 save(vehicles.map { if (it.id == selected.id) it.copy(name = name, regNumber = reg) else it })
@@ -583,6 +592,7 @@ fun VehicleScreen(
 
 @Composable
 fun VehicleHeader(vehicle: Vehicle, worst: Status?, onBack: () -> Unit, onEdit: () -> Unit) {
+    val context = LocalContext.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -604,17 +614,30 @@ fun VehicleHeader(vehicle: Vehicle, worst: Status?, onBack: () -> Unit, onEdit: 
                 color = Color.White.copy(alpha = 0.85f),
             )
             Spacer(Modifier.height(14.dp))
-            Surface(shape = RoundedCornerShape(50), color = Color.White) {
-                Text(
-                    worst.pillText(),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = worst.color(),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(50), color = Color.White) {
+                    Text(
+                        worst.pillText(),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        color = worst.color(),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                TextButton(onClick = { openParivahan(context) }) {
+                    Text("Check on Parivahan ↗", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }
+}
+
+/**
+ * Opens the official Parivahan site in the browser. RenewWise sends nothing: the user looks the vehicle up there.
+ * Parivahan has no public API that a phone app can use directly, so live government checks are not done in-app.
+ */
+private fun openParivahan(context: Context) {
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://parivahan.gov.in")))
 }
 
 @Composable
@@ -729,9 +752,26 @@ private fun Status?.pillText(): String = when (this) {
 // ---------- Dialogs ----------
 
 @Composable
-fun VehicleDialog(title: String, initialName: String, initialReg: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+fun VehicleDialog(
+    title: String,
+    initialName: String,
+    initialReg: String,
+    vehicles: List<Vehicle>,
+    editingId: String?,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
     var name by remember { mutableStateOf(initialName) }
     var reg by remember { mutableStateOf(initialReg) }
+    // Checked on every keystroke, so the user sees a problem before saving.
+    val regCheck = Registration.check(reg)
+    val duplicate = Registration.isDuplicate(vehicles, reg, editingId)
+    val regProblem = when {
+        duplicate -> "Another vehicle already uses this number"
+        regCheck.ok == false -> regCheck.message
+        else -> null
+    }
+    val regValid = regProblem == null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.Bold) },
@@ -749,11 +789,25 @@ fun VehicleDialog(title: String, initialName: String, initialReg: String, onDism
                     onValueChange = { reg = it.uppercase() },
                     label = { Text("Registration number") },
                     singleLine = true,
+                    isError = !regValid,
+                    supportingText = {
+                        Text(
+                            regProblem ?: regCheck.message,
+                            color = when {
+                                !regValid -> MaterialTheme.colorScheme.error
+                                regCheck.ok == true -> Brand.Valid
+                                else -> Brand.Muted
+                            },
+                        )
+                    },
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (name.isNotBlank()) onSave(name.trim(), reg.trim()) }) { Text("Save") }
+            TextButton(
+                enabled = name.isNotBlank() && regValid,
+                onClick = { if (name.isNotBlank()) onSave(name.trim(), Registration.normalize(reg)) },
+            ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -806,6 +860,22 @@ fun DocDialog(
                 OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(expiry?.format(PRETTY_DATE) ?: "Choose date")
                 }
+                // Live verdict on the date as it is chosen: expired, valid for N days, or a likely typo.
+                val chosen = expiry
+                val verdict = checkExpiry(chosen, LocalDate.now())
+                val expired = chosen != null && chosen.isBefore(LocalDate.now())
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    verdict.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = when {
+                        verdict.ok == true -> Brand.Valid
+                        expired -> Brand.Expired
+                        verdict.ok == false -> MaterialTheme.colorScheme.error
+                        else -> Brand.Muted
+                    },
+                )
             }
         },
         confirmButton = {
