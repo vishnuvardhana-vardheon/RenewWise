@@ -23,4 +23,4 @@ Reminder notifications are generated on your phone. You can turn them off in And
 Delete a vehicle inside the app, or clear the app's storage in Android settings. Uninstalling the app removes all its data from your phone.
 
 ## Contact
-For questions, email: [YOUR SUPPORT EMAIL]
+For questions, email: vishnuvardhana9108@gmail.com
