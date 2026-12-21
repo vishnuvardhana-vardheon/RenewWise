@@ -46,6 +46,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release")
             else signingConfigs.getByName("debug")
@@ -89,6 +90,9 @@ dependencies {
 
     // WorkManager for daily reminder checks
     implementation("androidx.work:work-runtime-ktx:2.10.2")
+
+    // Text recognition that ships inside the app (no download, no network). Used to read expiry dates from certificates.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub on the JVM, so unit tests need the real one.

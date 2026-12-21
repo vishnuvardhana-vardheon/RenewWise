@@ -42,6 +42,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val today = LocalDate.now()
         val store = Store(applicationContext)
+        store.saveLastCheck(System.currentTimeMillis())
         val vehicles = store.loadVehicles()
 
         val sent = store.loadNotified().toMutableSet()
@@ -78,7 +79,7 @@ fun reminderTitle(doc: Doc, today: LocalDate): String =
 fun reminderText(vehicle: Vehicle, doc: Doc): String {
     val vehicleLine = if (vehicle.regNumber.isBlank()) vehicle.name else "${vehicle.name} · ${vehicle.regNumber}"
     val numberLine = if (doc.number.isBlank()) "" else "\n${tr("No.")} ${doc.number}"
-    return "$vehicleLine\n${tr("Expiry date:")} ${doc.expiry.format(PRETTY_DATE)}$numberLine"
+    return "$vehicleLine\n${tr("Expiry date:")} ${doc.expiryText()}$numberLine"
 }
 
 private fun createChannel(context: Context) {

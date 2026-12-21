@@ -83,6 +83,17 @@ object Attachments {
         dir(context).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
     }
 
+    /** How many files are kept and how many bytes they take. */
+    fun stats(context: Context): Pair<Int, Long> {
+        val files = dir(context).listFiles().orEmpty()
+        return files.size to files.sumOf { it.length() }
+    }
+
+    /** Deletes every attachment. Used by "Delete all my data". */
+    fun deleteAll(context: Context) {
+        dir(context).listFiles()?.forEach { it.delete() }
+    }
+
     // A name from a backup file is untrusted: never let it point outside the attachments folder.
     private fun safe(context: Context, name: String): File? =
         if (name.isEmpty() || name.contains('/') || name.contains('\\') || name.startsWith(".")) null else File(dir(context), name)

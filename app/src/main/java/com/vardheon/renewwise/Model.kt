@@ -16,13 +16,22 @@ enum class DocType(val label: String, val short: String, val leadDays: Set<Long>
     FITNESS("Fitness certificate", "Fitness", setOf(30L, 7L, 1L, 0L), 24),
     PERMIT("Permit", "Permit", setOf(30L, 7L, 1L, 0L), 60),
     ROAD_TAX("Road tax", "Road tax", setOf(30L, 7L, 1L, 0L), 12),
+    SERVICE("Service due", "Service", setOf(14L, 3L, 0L), 6),
+    BATTERY("Battery", "Battery", setOf(30L, 7L, 0L), 36),
+    TYRES("Tyres", "Tyres", setOf(30L, 7L, 0L), 48),
     OTHER("Other document", "Document", setOf(30L, 7L, 1L, 0L), 12),
 }
 
+/** Reminder choices offered per document, in days before expiry. The day itself is always included. */
+val REMIND_CHOICES = listOf(90L, 60L, 30L, 14L, 7L, 3L, 1L)
+
+/** Documents that never expire (some permits, a lifetime road tax) use this far-off date. See [isLifetime]. */
+val LIFETIME_DATE: LocalDate = LocalDate.of(9999, 12, 31)
+
 /** What kind of vehicle it is. Decides which documents are offered: private bikes and cars need no fitness or permit. */
 enum class VehicleType(val label: String, val icon: String, val docTypes: List<DocType>) {
-    BIKE("Bike / scooter", "\uD83C\uDFCD\uFE0F", listOf(DocType.INSURANCE, DocType.PUC, DocType.ROAD_TAX, DocType.OTHER)),
-    CAR("Car", "\uD83D\uDE97", listOf(DocType.INSURANCE, DocType.PUC, DocType.ROAD_TAX, DocType.OTHER)),
+    BIKE("Bike / scooter", "\uD83C\uDFCD\uFE0F", listOf(DocType.INSURANCE, DocType.PUC, DocType.ROAD_TAX, DocType.SERVICE, DocType.BATTERY, DocType.TYRES, DocType.OTHER)),
+    CAR("Car", "\uD83D\uDE97", listOf(DocType.INSURANCE, DocType.PUC, DocType.ROAD_TAX, DocType.SERVICE, DocType.BATTERY, DocType.TYRES, DocType.OTHER)),
     COMMERCIAL("Commercial vehicle", "\uD83D\uDE9A", DocType.entries.toList()),
 }
 
@@ -48,7 +57,28 @@ data class Doc(
     val history: List<Renewal> = emptyList(),
     /** File names of photos or PDFs kept in the app's private folder (see Attachments). */
     val attachments: List<String> = emptyList(),
+    /** Own reminder days before expiry. Null means the document type's usual schedule. */
+    val remindDays: List<Long>? = null,
+    /** For a service: the odometer reading it is due at, when the owner wants to track that. */
+    val dueKm: Long? = null,
 )
+
+/** True for a document that never expires. It is never due, never expired and never reminded. */
+val Doc.isLifetime: Boolean get() = expiry.year >= LIFETIME_DATE.year
+
+/** The days before expiry when this document is reminded, always including the day itself. */
+fun Doc.leadDays(): Set<Long> =
+    if (isLifetime) emptySet() else (remindDays?.toSet() ?: type.leadDays) + 0L
+
+/** Expiry date as shown to people: a date, or "Lifetime". */
+fun Doc.expiryText(): String = if (isLifetime) tr("Lifetime") else expiry.format(PRETTY_DATE)
+
+/** Kilometres left until a service is due, or null when it is not tracked by distance or the odometer is unknown. */
+fun Doc.kmToGo(vehicle: Vehicle): Long? {
+    val due = dueKm ?: return null
+    val now = vehicle.odometerKm ?: return null
+    return due - now
+}
 
 data class Vehicle(
     val id: String,
@@ -56,6 +86,8 @@ data class Vehicle(
     val regNumber: String,
     val docs: List<Doc>,
     val type: VehicleType = VehicleType.CAR,
+    /** Last odometer reading in km, if the owner keeps one. */
+    val odometerKm: Long? = null,
 )
 
 enum class Status { EXPIRED, DUE_SOON, OK }
@@ -89,6 +121,7 @@ fun daysText(n: Long): String = if (n == 1L) tr("1 day") else trf("%s days", n)
 
 /** Plain sentence for a document's state, e.g. "expires in 7 days". Used in the app and in notifications. */
 fun Doc.statusSentence(today: LocalDate): String {
+    if (isLifetime) return tr("valid for life")
     val left = daysLeft(today)
     return when {
         left < 0 -> trf("expired %s ago", daysText(-left))
@@ -124,7 +157,7 @@ fun Vehicle.summaryText(today: LocalDate): String = buildString {
     append('\n')
     if (docs.isEmpty()) append(tr("No documents added yet.")).append('\n')
     docs.sortedBy { it.expiry }.forEach { d ->
-        append("• ").append(tr(d.type.short)).append(": ").append(d.expiry.format(PRETTY_DATE))
+        append("• ").append(tr(d.type.short)).append(": ").append(d.expiryText())
         append(" (").append(d.statusSentence(today)).append(')')
         if (d.number.isNotBlank()) append(" ").append(tr("No.")).append(' ').append(d.number)
         append('\n')
@@ -140,7 +173,7 @@ fun Vehicle.summaryText(today: LocalDate): String = buildString {
 fun Doc.reminderStage(today: LocalDate): Long? {
     val left = daysLeft(today)
     if (left < -EXPIRED_REMINDER_WINDOW_DAYS) return null
-    return type.leadDays.filter { left <= it }.minOrNull()
+    return leadDays().filter { left <= it }.minOrNull()
 }
 
 /** Identifies a reminder that was already sent, so it is never repeated. A new expiry date gets new keys. */
@@ -151,7 +184,7 @@ data class Upcoming(val vehicle: Vehicle, val doc: Doc)
 /** The document that expires next across all vehicles, ignoring anything already expired. */
 fun nextRenewal(vehicles: List<Vehicle>, today: LocalDate): Upcoming? =
     vehicles.flatMap { v -> v.docs.map { Upcoming(v, it) } }
-        .filter { it.doc.daysLeft(today) >= 0 }
+        .filter { !it.doc.isLifetime && it.doc.daysLeft(today) >= 0 }
         .minByOrNull { it.doc.expiry }
 
 /** Soonest expiry first, so the vehicle needing attention is on top. Vehicles without documents go last. */
@@ -179,6 +212,7 @@ fun timeline(vehicles: List<Vehicle>): List<Upcoming> =
 
 /** How much of a document's usual validity is left, 0..1, for the progress ring. Expired is 0. */
 fun Doc.remainingFraction(today: LocalDate): Float {
+    if (isLifetime) return 1f
     val left = daysLeft(today)
     if (left <= 0) return 0f
     val total = (defaultMonthsDays(type)).toFloat()

@@ -37,10 +37,23 @@ class Store(context: Context) {
     fun loadAppLock(): Boolean = prefs.getBoolean(KEY_LOCK, false)
     fun saveAppLock(on: Boolean) { prefs.edit().putBoolean(KEY_LOCK, on).apply() }
 
+    /** When the daily reminder check last ran, in epoch millis. 0 if it never has. Shown in the reminder health check. */
+    fun loadLastCheck(): Long = prefs.getLong(KEY_LAST_CHECK, 0L)
+    fun saveLastCheck(millis: Long) { prefs.edit().putLong(KEY_LAST_CHECK, millis).apply() }
+
+    /** Lite mode: 0 = automatic (by the phone's memory), 1 = always on, 2 = always off. */
+    fun loadLiteMode(): Int = prefs.getInt(KEY_LITE, 0)
+    fun saveLiteMode(mode: Int) { prefs.edit().putInt(KEY_LITE, mode).apply() }
+
+    /** Erases everything the app keeps: vehicles, sent-reminder keys and settings. Attachments are deleted by the caller. */
+    fun eraseAll() { prefs.edit().clear().apply() }
+
     fun onboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDED, false)
     fun saveOnboardingDone() { prefs.edit().putBoolean(KEY_ONBOARDED, true).apply() }
 
     companion object {
+        private const val KEY_LAST_CHECK = "last_check"
+        private const val KEY_LITE = "lite_mode"
         private const val KEY_LOCK = "app_lock"
         private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_HOUR = "reminder_hour"
@@ -79,6 +92,7 @@ class Store(context: Context) {
                     .put("name", v.name)
                     .put("reg", v.regNumber)
                     .put("type", v.type.name)
+                    .also { o -> v.odometerKm?.let { km -> o.put("km", km) } }
                     .put("docs", docs))
             }
             return array
@@ -90,7 +104,7 @@ class Store(context: Context) {
                 val docsArray = o.getJSONArray("docs")
                 val docs = (0 until docsArray.length()).map { j -> docFromJson(docsArray.getJSONObject(j)) }
                 val type = runCatching { VehicleType.valueOf(o.optString("type", "CAR")) }.getOrDefault(VehicleType.CAR)
-                Vehicle(o.getString("id"), o.getString("name"), o.optString("reg", ""), docs, type)
+                Vehicle(o.getString("id"), o.getString("name"), o.optString("reg", ""), docs, type, if (o.has("km")) o.getLong("km") else null)
             }
 
         private fun docToJson(d: Doc): JSONObject {
@@ -102,13 +116,16 @@ class Store(context: Context) {
             }
             val files = JSONArray()
             d.attachments.forEach { files.put(it) }
-            return JSONObject()
+            val o = JSONObject()
                 .put("id", d.id)
                 .put("type", d.type.name)
                 .put("expiry", d.expiry.toString())
                 .put("number", d.number)
                 .put("history", history)
                 .put("files", files)
+            d.remindDays?.let { days -> o.put("remind", JSONArray().also { a -> days.forEach { a.put(it) } }) }
+            d.dueKm?.let { o.put("dueKm", it) }
+            return o
         }
 
         private fun docFromJson(d: JSONObject): Doc {
@@ -123,13 +140,17 @@ class Store(context: Context) {
             }
             val f = d.optJSONArray("files") ?: JSONArray()
             val attachments = (0 until f.length()).map { i -> f.getString(i) }
+            val r = d.optJSONArray("remind")
+            val remind = r?.let { a -> (0 until a.length()).map { i -> a.getLong(i) } }
             return Doc(
                 id = d.getString("id"),
-                type = DocType.valueOf(d.getString("type")),
+                type = runCatching { DocType.valueOf(d.getString("type")) }.getOrDefault(DocType.OTHER),
                 expiry = LocalDate.parse(d.getString("expiry")),
                 number = d.optString("number", ""),
                 history = history,
                 attachments = attachments,
+                remindDays = remind,
+                dueKm = if (d.has("dueKm")) d.getLong("dueKm") else null,
             )
         }
     }

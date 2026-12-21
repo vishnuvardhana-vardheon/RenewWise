@@ -67,6 +67,8 @@ fun VehicleScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
+    onShareFile: () -> Unit,
+    onOpenLink: (RenewLink) -> Unit,
     onAddDoc: () -> Unit,
     onEditDoc: (String) -> Unit,
     onRenewDoc: (String) -> Unit,
@@ -78,6 +80,7 @@ fun VehicleScreen(
     onDeleteVehicle: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
+    var shareChoice by remember { mutableStateOf(false) }
     val worst = vehicle.worstStatus(today)
     val spentTotal = vehicle.spentTotal()
 
@@ -98,7 +101,7 @@ fun VehicleScreen(
             contentPadding = PaddingValues(bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { VehicleHeader(vehicle, worst, onBack, onEdit, onShare) }
+            item { VehicleHeader(vehicle, worst, onBack, onEdit, onShare = { shareChoice = true }) }
             if (spentTotal > 0) {
                 item {
                     Text(
@@ -123,7 +126,9 @@ fun VehicleScreen(
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     DocCard(
                         d = d,
+                        vehicle = vehicle,
                         today = today,
+                        onLink = onOpenLink,
                         onEdit = { onEditDoc(d.id) },
                         onRenew = { onRenewDoc(d.id) },
                         onCalendar = { onCalendar(d.id) },
@@ -143,6 +148,15 @@ fun VehicleScreen(
             }
         }
     }
+    if (shareChoice) {
+        AlertDialog(
+            onDismissRequest = { shareChoice = false },
+            title = { Text(tr("Share vehicle summary")) },
+            text = { Text(tr("Send a readable summary as text, or the vehicle itself as a file the other phone can import.")) },
+            confirmButton = { TextButton(onClick = { shareChoice = false; onShareFile() }) { Text(tr("Send to another phone")) } },
+            dismissButton = { TextButton(onClick = { shareChoice = false; onShare() }) { Text(tr("Share as text")) } },
+        )
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -161,7 +175,7 @@ fun VehicleHeader(vehicle: Vehicle, worst: Status?, onBack: () -> Unit, onEdit: 
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .background(headerGradient)
+            .background(if (LocalLite.current) headerSolid else headerGradient)
             .statusBarsPadding()
             .padding(start = 8.dp, end = 8.dp, bottom = 24.dp),
     ) {
@@ -234,7 +248,9 @@ fun DaysRing(fraction: Float, color: Color, big: String, small: String) {
 @Composable
 fun DocCard(
     d: Doc,
+    vehicle: Vehicle,
     today: LocalDate,
+    onLink: (RenewLink) -> Unit,
     onEdit: () -> Unit,
     onRenew: () -> Unit,
     onCalendar: () -> Unit,
@@ -278,6 +294,7 @@ fun DocCard(
             modifier = Modifier.fillMaxWidth(),
             shape = cardShape,
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (LocalLite.current) 0.dp else 2.dp),
         ) {
             Row(Modifier.height(IntrinsicSize.Min)) {
                 Box(Modifier.width(6.dp).fillMaxHeight().background(color))
@@ -299,11 +316,12 @@ fun DocCard(
                             fraction = d.remainingFraction(today),
                             color = color,
                             big = when {
+                                d.isLifetime -> "∞"
                                 left < 0 -> "!"
                                 left > 999 -> "999+"
                                 else -> "$left"
                             },
-                            small = if (left < 0) tr("expired") else if (left == 1L) tr("day") else tr("days"),
+                            small = if (d.isLifetime) "" else if (left < 0) tr("expired") else if (left == 1L) tr("day") else tr("days"),
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -314,10 +332,18 @@ fun DocCard(
                         color = color,
                     )
                     Text(
-                        "${tr("Expiry date:")} ${d.expiry.format(PRETTY_DATE)}",
+                        "${tr("Expiry date:")} ${d.expiryText()}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    d.kmToGo(vehicle)?.let { km ->
+                        Text(
+                            if (km >= 0) trf("Due at %1\$s km · %2\$s km to go", d.dueKm.toString(), km.toString())
+                            else trf("Due at %1\$s km · passed by %2\$s km", d.dueKm.toString(), (-km).toString()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (km < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (d.number.isNotBlank()) {
                         Text("${tr("No.")} ${d.number}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -363,8 +389,13 @@ fun DocCard(
                         DocAction(tr("Renew"), MaterialTheme.colorScheme.primary, bold = true, onClick = onRenew)
                         DocAction(tr("Edit"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = onEdit)
                         DocAction(tr("Attach"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = onAttach)
-                        DocAction(tr("Calendar"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = onCalendar)
+                        if (!d.isLifetime) DocAction(tr("Calendar"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = onCalendar)
                         DocAction(tr("Remove"), MaterialTheme.colorScheme.onSurfaceVariant, onClick = { confirmRemove = true })
+                    }
+                    renewLink(vehicle, d)?.let { link ->
+                        TextButton(onClick = { onLink(link) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text(tr(link.label) + " ↗", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }

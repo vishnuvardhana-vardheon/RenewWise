@@ -56,6 +56,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal val headerGradient = Brush.verticalGradient(listOf(Brand.Blue, Brand.BlueDeep))
+internal val headerSolid = Brush.verticalGradient(listOf(Brand.Blue, Brand.Blue))
 internal val cardShape = RoundedCornerShape(20.dp)
 
 private val MONTH_HEADER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH)
@@ -109,7 +110,7 @@ fun HomeScreen(
             } else if (tab == 1) {
                 var lastMonth = ""
                 upcoming.forEach { up ->
-                    val month = up.doc.expiry.format(MONTH_HEADER)
+                    val month = if (up.doc.isLifetime) tr("No expiry") else up.doc.expiry.format(MONTH_HEADER)
                     if (month != lastMonth) {
                         lastMonth = month
                         item(key = "m-$month") {
@@ -173,7 +174,7 @@ fun HomeHeader(vehicles: Int, expired: Int, soon: Int, valid: Int, onSettings: (
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .background(headerGradient)
+            .background(if (LocalLite.current) headerSolid else headerGradient)
             .statusBarsPadding()
             .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 24.dp),
     ) {
@@ -263,7 +264,7 @@ fun TimelineRow(up: Upcoming, today: LocalDate, onClick: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(tr(up.doc.type.short), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "${up.vehicle.type.icon} ${up.vehicle.name} · ${up.doc.expiry.format(PRETTY_DATE)}",
+                        "${up.vehicle.type.icon} ${up.vehicle.name} · ${up.doc.expiryText()}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

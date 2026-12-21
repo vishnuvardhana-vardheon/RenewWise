@@ -19,6 +19,13 @@ RenewWise keeps every vehicle renewal date in one place so you never pay a late 
 - Track what you paid for each renewal and see yearly and total spend
 - Reminder buttons: Renew, or Remind tomorrow. Send yourself a test reminder
 - Timeline view, dark mode, home-screen widget, share a vehicle summary, add expiry to your calendar
+- Scan a certificate with your camera and the expiry date is filled in for you. The scan is read on your phone and the picture is deleted afterwards
+- Your own reminder days for each document (for example 60 days before), and documents that never expire
+- Track service, battery and tyre changes, with an optional odometer reading
+- Send a vehicle to a family member's phone as a file, no account needed
+- Shortcuts to renew insurance, find a PUC centre or open Parivahan
+- Lite mode for older phones, chosen automatically on low-memory devices
+- A Privacy and trust screen that shows what the app can do, and a button to delete all your data
 - Optional app lock using your phone's screen lock
 - Available in English, Hindi, Kannada, Telugu and Tamil
 - Works fully offline. Your data stays on your phone. No ads, no account needed

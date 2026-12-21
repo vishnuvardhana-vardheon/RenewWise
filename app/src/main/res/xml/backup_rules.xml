@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Photos and PDFs of documents are never copied to Google's cloud backup. They stay on this phone. -->
+    <exclude domain="file" path="attachments/" />
+</full-backup-content>

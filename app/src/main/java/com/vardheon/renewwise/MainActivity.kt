@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private var unlocked by mutableStateOf(true)
     private var lastStop = 0L
     private var pendingRenew by mutableStateOf<Pair<String, String>?>(null)
+    private var liteMode by androidx.compose.runtime.mutableIntStateOf(0)
 
     private fun lockWanted() = store.loadAppLock() && AppLock.available(this)
 
@@ -61,13 +62,21 @@ class MainActivity : ComponentActivity() {
         store = Store(this)
         Reminders.schedule(this)
         unlocked = !lockWanted()
+        liteMode = store.loadLiteMode()
         readIntent(intent)
         setContent {
-            RenewWiseTheme {
-                if (!unlocked) {
-                    LockScreen(onUnlocked = { unlocked = true })
-                } else {
-                    AppRoot(store, pendingRenew, onRenewHandled = { pendingRenew = null })
+            val lite = remember(liteMode) { DeviceProfile.lite(this, liteMode) }
+            androidx.compose.runtime.CompositionLocalProvider(LocalLite provides lite) {
+                RenewWiseTheme {
+                    if (!unlocked) {
+                        LockScreen(onUnlocked = { unlocked = true })
+                    } else {
+                        AppRoot(
+                            store, pendingRenew, onRenewHandled = { pendingRenew = null },
+                            liteMode = liteMode, liteActive = lite,
+                            onLiteMode = { liteMode = it; store.saveLiteMode(it) },
+                        )
+                    }
                 }
             }
         }
@@ -130,7 +139,14 @@ fun LockScreen(onUnlocked: () -> Unit) {
 }
 
 @Composable
-fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: () -> Unit) {
+fun AppRoot(
+    store: Store,
+    pendingRenew: Pair<String, String>?,
+    onRenewHandled: () -> Unit,
+    liteMode: Int,
+    liteActive: Boolean,
+    onLiteMode: (Int) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var vehicles by remember { mutableStateOf(store.loadVehicles()) }
@@ -143,6 +159,8 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
     var renewingDocId by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
+    var showHealth by remember { mutableStateOf(false) }
+    var showTrust by remember { mutableStateOf(false) }
     var showReminderTime by remember { mutableStateOf(false) }
     var reminderHour by remember { mutableStateOf(store.loadReminderHour()) }
     var appLock by remember { mutableStateOf(store.loadAppLock()) }
@@ -189,6 +207,20 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { Store.decodeBackup(it.readText()) }
             }.getOrNull()
             if (parsed == null) toast(context, tr("That file is not a RenewWise backup")) else pendingImport = parsed
+        }
+    }
+    val sharedLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val parsed = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { Store.decodeBackup(it.readText()) }
+            }.getOrNull()
+            if (parsed == null) {
+                toast(context, tr("That file is not a RenewWise vehicle"))
+            } else {
+                val r = mergeImported(vehicles, parsed)
+                save(r.vehicles)
+                toast(context, trf("Added %1\$d, skipped %2\$d already on this phone", r.added, r.skipped))
+            }
         }
     }
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -241,6 +273,8 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             onBack = { selectedId = null },
             onEdit = { editingVehicle = true },
             onShare = { shareVehicle(context, selected, today) },
+            onShareFile = { shareVehicleFile(context, selected) },
+            onOpenLink = { link -> if (!openLink(context, link)) toast(context, tr("No app found to open this")) },
             onAddDoc = { showAddDoc = true },
             onEditDoc = { editingDocId = it },
             onRenewDoc = { renewingDocId = it },
@@ -283,8 +317,8 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             vehicles = vehicles,
             editingId = null,
             onDismiss = { showAddVehicle = false },
-            onSave = { name, reg, type ->
-                val v = Vehicle(UUID.randomUUID().toString(), name, reg, emptyList(), type)
+            onSave = { name, reg, type, km ->
+                val v = Vehicle(UUID.randomUUID().toString(), name, reg, emptyList(), type, km)
                 save(vehicles + v)
                 showAddVehicle = false
                 // Go straight to adding its first document.
@@ -299,11 +333,12 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             initialName = selected.name,
             initialReg = selected.regNumber,
             initialType = selected.type,
+            initialKm = selected.odometerKm,
             vehicles = vehicles,
             editingId = selected.id,
             onDismiss = { editingVehicle = false },
-            onSave = { name, reg, type ->
-                save(vehicles.map { if (it.id == selected.id) it.copy(name = name, regNumber = reg, type = type) else it })
+            onSave = { name, reg, type, km ->
+                save(vehicles.map { if (it.id == selected.id) it.copy(name = name, regNumber = reg, type = type, odometerKm = km) else it })
                 editingVehicle = false
             },
         )
@@ -317,9 +352,11 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             showFields = true,
             startFrom = today,
             onDismiss = { showAddDoc = false },
-            onSave = { type, number, expiry, _ ->
+            onSave = { i ->
                 save(vehicles.map { v ->
-                    if (v.id == selected.id) v.copy(docs = v.docs + Doc(UUID.randomUUID().toString(), type, expiry, number)) else v
+                    if (v.id == selected.id) {
+                        v.copy(docs = v.docs + Doc(UUID.randomUUID().toString(), i.type, i.expiry, i.number, remindDays = i.remindDays, dueKm = i.dueKm))
+                    } else v
                 })
                 showAddDoc = false
             },
@@ -333,11 +370,15 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             initialType = editDoc.type,
             initialNumber = editDoc.number,
             initialExpiry = editDoc.expiry,
+            initialRemind = editDoc.remindDays,
+            initialDueKm = editDoc.dueKm,
             showFields = true,
             startFrom = today,
             onDismiss = { editingDocId = null },
-            onSave = { type, number, expiry, _ ->
-                updateDoc(selected.id, editDoc.id) { it.copy(type = type, number = number, expiry = expiry) }
+            onSave = { i ->
+                updateDoc(selected.id, editDoc.id) {
+                    it.copy(type = i.type, number = i.number, expiry = i.expiry, remindDays = i.remindDays, dueKm = i.dueKm)
+                }
                 editingDocId = null
             },
         )
@@ -355,8 +396,8 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             askCost = true,
             startFrom = start,
             onDismiss = { renewingDocId = null },
-            onSave = { _, _, expiry, cost ->
-                updateDoc(selected.id, renewDoc.id) { it.renewed(expiry, today, cost) }
+            onSave = { i ->
+                updateDoc(selected.id, renewDoc.id) { it.renewed(i.expiry, today, i.cost) }
                 renewingDocId = null
             },
         )
@@ -367,6 +408,12 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             reminderHour = reminderHour,
             appLockOn = appLock,
             appLockAvailable = AppLock.available(context),
+            liteMode = liteMode,
+            liteActive = liteActive,
+            onHealth = { showSettings = false; showHealth = true },
+            onImportShared = { showSettings = false; sharedLauncher.launch(arrayOf("*/*")) },
+            onLiteMode = onLiteMode,
+            onTrust = { showSettings = false; showTrust = true },
             onReminderTime = { showSettings = false; showReminderTime = true },
             onTestReminder = {
                 if (!Reminders.sendTest(context)) toast(context, tr("Allow notifications for RenewWise in your phone's settings first"))
@@ -377,6 +424,30 @@ fun AppRoot(store: Store, pendingRenew: Pair<String, String>?, onRenewHandled: (
             },
             onBackup = { showSettings = false; showBackup = true },
             onDismiss = { showSettings = false },
+        )
+    }
+    if (showHealth) {
+        ReminderHealthDialog(
+            store = store,
+            onTest = { if (!Reminders.sendTest(context)) toast(context, tr("Allow notifications for RenewWise in your phone's settings first")) },
+            onDismiss = { showHealth = false },
+        )
+    }
+    if (showTrust) {
+        TrustDialog(
+            vehicles = vehicles,
+            onErase = {
+                store.eraseAll()
+                Attachments.deleteAll(context)
+                vehicles = emptyList()
+                selectedId = null
+                appLock = false
+                onboarded = false
+                reminderHour = store.loadReminderHour()
+                NextRenewalWidget.refresh(context)
+                toast(context, tr("All data deleted"))
+            },
+            onDismiss = { showTrust = false },
         )
     }
     if (showReminderTime) {
