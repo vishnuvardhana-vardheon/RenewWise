@@ -21,8 +21,6 @@ enum class Status { EXPIRED, DUE_SOON, OK }
 /** Renewals are flagged as due soon within this many days. */
 const val DUE_SOON_DAYS = 30
 
-/** Free users can track this many vehicles. Pro is unlimited. */
-const val FREE_VEHICLE_LIMIT = 2
 
 fun Doc.daysLeft(today: LocalDate): Long = ChronoUnit.DAYS.between(today, expiry)
 

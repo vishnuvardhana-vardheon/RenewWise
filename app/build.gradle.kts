@@ -87,8 +87,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
-    // Play Billing for the monthly Pro subscription, WorkManager for daily reminder checks
-    implementation("com.android.billingclient:billing-ktx:8.3.0")
+    // WorkManager for daily reminder checks
     implementation("androidx.work:work-runtime-ktx:2.10.2")
 
     testImplementation("junit:junit:4.13.2")

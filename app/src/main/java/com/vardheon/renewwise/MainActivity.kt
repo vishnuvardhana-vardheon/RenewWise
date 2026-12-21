@@ -1,7 +1,6 @@
 package com.vardheon.renewwise
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -52,32 +51,26 @@ private val dateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-u
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: Store
-    private lateinit var billing: ProBilling
-    private val isPro = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
-        isPro.value = store.isPro
-        billing = ProBilling(this, store) { isPro.value = it }
-        billing.connect()
         Reminders.schedule(this)
         setContent {
             MaterialTheme {
-                AppRoot(store, billing, isPro.value)
+                AppRoot(store)
             }
         }
     }
 }
 
 @Composable
-fun AppRoot(store: Store, billing: ProBilling, pro: Boolean) {
+fun AppRoot(store: Store) {
     val context = LocalContext.current
     var vehicles by remember { mutableStateOf(store.loadVehicles()) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAddVehicle by remember { mutableStateOf(false) }
     var showAddDoc by remember { mutableStateOf(false) }
-    var showPaywall by remember { mutableStateOf(false) }
     val today = LocalDate.now()
 
     fun save(list: List<Vehicle>) {
@@ -100,11 +93,8 @@ fun AppRoot(store: Store, billing: ProBilling, pro: Boolean) {
         HomeScreen(
             vehicles = vehicles,
             today = today,
-            pro = pro,
             onOpen = { selectedId = it },
-            onAdd = {
-                if (!pro && vehicles.size >= FREE_VEHICLE_LIMIT) showPaywall = true else showAddVehicle = true
-            },
+            onAdd = { showAddVehicle = true },
         )
     } else {
         VehicleScreen(
@@ -144,23 +134,12 @@ fun AppRoot(store: Store, billing: ProBilling, pro: Boolean) {
             },
         )
     }
-    if (showPaywall) {
-        PaywallDialog(
-            price = billing.priceText,
-            onDismiss = { showPaywall = false },
-            onSubscribe = {
-                (context as? Activity)?.let { billing.buy(it) }
-                showPaywall = false
-            },
-        )
-    }
 }
 
 @Composable
 fun HomeScreen(
     vehicles: List<Vehicle>,
     today: LocalDate,
-    pro: Boolean,
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
 ) {
@@ -177,7 +156,7 @@ fun HomeScreen(
             item {
                 Text("RenewWise", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    if (pro) "Pro: unlimited vehicles" else "Free plan: up to $FREE_VEHICLE_LIMIT vehicles",
+                    "Track renewal dates for all your vehicles.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -362,18 +341,3 @@ fun AddDocDialog(onDismiss: () -> Unit, onSave: (DocType, LocalDate) -> Unit) {
     )
 }
 
-@Composable
-fun PaywallDialog(price: String?, onDismiss: () -> Unit, onSubscribe: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Go unlimited") },
-        text = {
-            Text(
-                "The free plan tracks $FREE_VEHICLE_LIMIT vehicles. Pro tracks unlimited vehicles" +
-                    (price?.let { " for $it" } ?: "") + ". You can cancel anytime in Google Play."
-            )
-        },
-        confirmButton = { TextButton(onClick = onSubscribe) { Text("Subscribe") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
-    )
-}

@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
-/** Saves vehicles and the Pro flag on the device. Nothing leaves the phone. */
+/** Saves vehicles on the device. Nothing leaves the phone. */
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("renewwise", Context.MODE_PRIVATE)
 
@@ -15,13 +15,8 @@ class Store(context: Context) {
         prefs.edit().putString(KEY_VEHICLES, encode(vehicles)).apply()
     }
 
-    var isPro: Boolean
-        get() = prefs.getBoolean(KEY_PRO, false)
-        set(value) { prefs.edit().putBoolean(KEY_PRO, value).apply() }
-
     companion object {
         private const val KEY_VEHICLES = "vehicles"
-        private const val KEY_PRO = "pro"
 
         fun encode(vehicles: List<Vehicle>): String {
             val array = JSONArray()

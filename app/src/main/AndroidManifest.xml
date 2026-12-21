@@ -3,7 +3,6 @@
 
     <!-- Reminders are local notifications only. No internet permission: the app works fully offline. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="com.android.vending.BILLING" />
 
     <application
         android:allowBackup="true"
