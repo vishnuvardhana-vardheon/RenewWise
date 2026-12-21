@@ -112,6 +112,8 @@ fun AppRoot(store: Store) {
     var editingDocId by remember { mutableStateOf<String?>(null) }
     var renewingDocId by remember { mutableStateOf<String?>(null) }
     var showBackup by remember { mutableStateOf(false) }
+    var showReminderTime by remember { mutableStateOf(false) }
+    var reminderHour by remember { mutableStateOf(store.loadReminderHour()) }
     var pendingImport by remember { mutableStateOf<List<Vehicle>?>(null) }
     val today = LocalDate.now()
 
@@ -164,6 +166,8 @@ fun AppRoot(store: Store) {
             onOpen = { selectedId = it },
             onAdd = { showAddVehicle = true },
             onBackup = { showBackup = true },
+            reminderHour = reminderHour,
+            onReminderTime = { showReminderTime = true },
         )
     } else {
         VehicleScreen(
@@ -258,6 +262,35 @@ fun AppRoot(store: Store) {
         )
     }
 
+    if (showReminderTime) {
+        AlertDialog(
+            onDismissRequest = { showReminderTime = false },
+            title = { Text("Reminder time", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("Reminders are checked once a day around this time. Android may run it a little later.")
+                    Spacer(Modifier.height(8.dp))
+                    REMINDER_HOURS.forEach { h ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                reminderHour = h
+                                store.saveReminderHour(h)
+                                Reminders.schedule(context, h)
+                                showReminderTime = false
+                                toast(context, "Reminders at ${hourLabel(h)}")
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = h == reminderHour, onClick = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text(hourLabel(h), modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showReminderTime = false }) { Text("Close") } },
+        )
+    }
     if (showBackup) {
         AlertDialog(
             onDismissRequest = { showBackup = false },
@@ -315,7 +348,11 @@ fun HomeScreen(
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
     onBackup: () -> Unit,
+    reminderHour: Int,
+    onReminderTime: () -> Unit,
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = remember(vehicles, query) { vehicles.search(query).sortedByUrgency() }
     val allDocs = vehicles.flatMap { it.docs }
     val expired = allDocs.count { it.status(today) == Status.EXPIRED }
     val soon = allDocs.count { it.status(today) == Status.DUE_SOON }
@@ -340,7 +377,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                HomeHeader(vehicles.size, expired, soon, valid, onBackup)
+                HomeHeader(vehicles.size, expired, soon, valid, onBackup, reminderHour, onReminderTime)
             }
             if (next != null) {
                 item {
@@ -349,10 +386,26 @@ fun HomeScreen(
                     }
                 }
             }
+            if (vehicles.size >= 3) {
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        placeholder = { Text("Search by name or number") },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                }
+            }
             if (vehicles.isEmpty()) {
                 item { EmptyState(onAdd) }
+            } else if (shown.isEmpty()) {
+                item {
+                    Text("No vehicle matches \"$query\"", modifier = Modifier.padding(horizontal = 20.dp), color = Color.Gray)
+                }
             }
-            items(vehicles, key = { it.id }) { v ->
+            items(shown, key = { it.id }) { v ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     VehicleCard(v, today, onClick = { onOpen(v.id) })
                 }
@@ -362,7 +415,7 @@ fun HomeScreen(
 }
 
 @Composable
-fun HomeHeader(vehicles: Int, expired: Int, soon: Int, valid: Int, onBackup: () -> Unit) {
+fun HomeHeader(vehicles: Int, expired: Int, soon: Int, valid: Int, onBackup: () -> Unit, reminderHour: Int, onReminderTime: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -383,6 +436,9 @@ fun HomeHeader(vehicles: Int, expired: Int, soon: Int, valid: Int, onBackup: () 
             TextButton(onClick = onBackup) {
                 Text("Backup", color = Color.White, fontWeight = FontWeight.SemiBold)
             }
+        }
+        TextButton(onClick = onReminderTime, contentPadding = PaddingValues(0.dp)) {
+            Text("Reminders at ${hourLabel(reminderHour)}  ›", color = Color.White.copy(alpha = 0.85f))
         }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

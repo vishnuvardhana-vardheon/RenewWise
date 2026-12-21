@@ -22,7 +22,15 @@ class Store(context: Context) {
         prefs.edit().putStringSet(KEY_NOTIFIED, keys.toSet()).apply()
     }
 
+    /** Hour (0-23) when the daily reminder goes out. */
+    fun loadReminderHour(): Int = prefs.getInt(KEY_HOUR, REMINDER_HOUR).coerceIn(0, 23)
+
+    fun saveReminderHour(hour: Int) {
+        prefs.edit().putInt(KEY_HOUR, hour.coerceIn(0, 23)).apply()
+    }
+
     companion object {
+        private const val KEY_HOUR = "reminder_hour"
         private const val KEY_VEHICLES = "vehicles"
         private const val KEY_NOTIFIED = "notified"
         private const val BACKUP_APP = "RenewWise"

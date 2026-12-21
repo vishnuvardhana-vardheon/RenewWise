@@ -94,18 +94,33 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 }
 
+/** Milliseconds from [now] to the next [hour]:00; a time already reached today means tomorrow. */
+fun initialDelayMillis(hour: Int, now: LocalDateTime): Long {
+    var next = now.toLocalDate().atTime(LocalTime.of(hour.coerceIn(0, 23), 0))
+    if (!next.isAfter(now)) next = next.plusDays(1)
+    return Duration.between(now, next).toMillis()
+}
+
+/** Hours offered in the reminder-time picker. */
+val REMINDER_HOURS = listOf(7, 9, 12, 18, 20)
+
+fun hourLabel(h: Int): String = when {
+    h == 0 -> "12 AM"
+    h < 12 -> "$h AM"
+    h == 12 -> "12 PM"
+    else -> "${h - 12} PM"
+}
+
 object Reminders {
     private const val WORK_NAME = "daily-renewal-check"
 
     /**
-     * Schedules one check a day at about [REMINDER_HOUR]. Safe to call on every app start:
+     * Schedules one check a day at about [hour] (default [REMINDER_HOUR]). Safe to call on every app start:
      * it replaces the schedule so the first run lands at the next 9 AM.
      */
-    fun schedule(context: Context, now: LocalDateTime = LocalDateTime.now()) {
-        var next = now.toLocalDate().atTime(LocalTime.of(REMINDER_HOUR, 0))
-        if (!next.isAfter(now)) next = next.plusDays(1)
+    fun schedule(context: Context, hour: Int = Store(context).loadReminderHour(), now: LocalDateTime = LocalDateTime.now()) {
         val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
-            .setInitialDelay(Duration.between(now, next).toMillis(), TimeUnit.MILLISECONDS)
+            .setInitialDelay(initialDelayMillis(hour, now), TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.REPLACE, request)
     }

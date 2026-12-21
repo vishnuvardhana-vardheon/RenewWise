@@ -99,3 +99,22 @@ fun nextRenewal(vehicles: List<Vehicle>, today: LocalDate): Upcoming? =
     vehicles.flatMap { v -> v.docs.map { Upcoming(v, it) } }
         .filter { it.doc.daysLeft(today) >= 0 }
         .minByOrNull { it.doc.expiry }
+
+/** Soonest expiry first, so the vehicle needing attention is on top. Vehicles without documents go last. */
+fun List<Vehicle>.sortedByUrgency(): List<Vehicle> =
+    sortedWith(compareBy<Vehicle> { v -> v.docs.minOfOrNull { it.expiry } ?: LocalDate.MAX }.thenBy { it.name.lowercase() })
+
+private fun String.squash(): String = lowercase().filter { it.isLetterOrDigit() }
+
+/**
+ * Vehicles matching [query] on name, registration number, document number or document type.
+ * Spaces and dashes are ignored, so "KA01AB1234" finds "KA 01 AB 1234". A blank query matches everything.
+ */
+fun List<Vehicle>.search(query: String): List<Vehicle> {
+    val q = query.squash()
+    if (q.isEmpty()) return this
+    return filter { v ->
+        v.name.squash().contains(q) || v.regNumber.squash().contains(q) ||
+            v.docs.any { it.number.squash().contains(q) || it.type.short.squash().contains(q) }
+    }
+}

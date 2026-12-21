@@ -11,7 +11,9 @@ RenewWise keeps every vehicle renewal date in one place so you never pay a late 
 - Add your vehicles by nickname and registration number
 - Track insurance, PUC (pollution certificate), fitness, permit and road tax dates
 - See at a glance which documents are expired or due in the next 30 days
-- Get reminders 30, 7 and 1 day before expiry, and on the expiry day
+- Get reminders 30, 7 and 1 day before expiry and on the expiry day (PUC: 14 and 3 days before, and on the day)
+- Choose when reminders arrive: 7 AM, 9 AM, 12 PM, 6 PM or 8 PM
+- Search vehicles by name, registration or policy number; the most urgent vehicle is always on top
 - Works fully offline. Your data stays on your phone. No ads, no account needed
 
 Free to use. No purchases in this version.

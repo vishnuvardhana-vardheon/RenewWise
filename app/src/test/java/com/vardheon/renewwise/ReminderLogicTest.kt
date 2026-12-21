@@ -103,3 +103,43 @@ class ReminderLogicTest {
         }
     }
 }
+
+class SearchSortTest {
+    private val today = LocalDate.of(2027, 1, 1)
+    private fun v(id: String, name: String, reg: String, vararg days: Long) =
+        Vehicle(id, name, reg, days.mapIndexed { i, d -> Doc("$id$i", DocType.INSURANCE, today.plusDays(d), "POL-$id$i") })
+
+    private val list = listOf(
+        v("a", "Swift", "KA 01 AB 1234", 90),
+        v("b", "Activa", "KA-05-XY-9999", -3),
+        v("c", "Empty", ""),
+        v("d", "Creta", "MH12DE0001", 10, 200),
+    )
+
+    @Test fun sortsSoonestExpiryFirstEmptyLast() =
+        assertEquals(listOf("b", "d", "a", "c"), list.sortedByUrgency().map { it.id })
+
+    @Test fun searchIgnoresSpacesAndDashes() {
+        assertEquals(listOf("a"), list.search("ka01ab1234").map { it.id })
+        assertEquals(listOf("b"), list.search("ka 05-xy").map { it.id })
+    }
+
+    @Test fun searchMatchesNameAndDocNumber() {
+        assertEquals(listOf("d"), list.search("creta").map { it.id })
+        assertEquals(listOf("d"), list.search("pol-d1").map { it.id })
+    }
+
+    @Test fun blankQueryKeepsAll() = assertEquals(4, list.search("  ").size)
+
+    @Test fun delayGoesToTomorrowWhenHourPassed() {
+        val now = java.time.LocalDateTime.of(2027, 1, 1, 10, 0)
+        assertEquals(23L * 3600_000, initialDelayMillis(9, now))
+        assertEquals(8L * 3600_000, initialDelayMillis(18, now))
+        assertEquals(24L * 3600_000, initialDelayMillis(10, now))
+    }
+
+    @Test fun hourLabels() {
+        assertEquals("12 AM", hourLabel(0)); assertEquals("9 AM", hourLabel(9))
+        assertEquals("12 PM", hourLabel(12)); assertEquals("6 PM", hourLabel(18))
+    }
+}
