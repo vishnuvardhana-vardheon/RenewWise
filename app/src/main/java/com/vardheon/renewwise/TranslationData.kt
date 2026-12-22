@@ -236,6 +236,10 @@ val HI: Map<String, String> = mapOf(
     "Wake the phone briefly for the daily check" to "रोज़ की जाँच के लिए फ़ोन को कुछ देर जगाना",
     "Restart reminders after the phone restarts" to "फ़ोन रीस्टार्ट होने के बाद रिमाइंडर फिर शुरू करना",
     "Run the daily check reliably" to "रोज़ की जाँच भरोसे से चलाना",
+    "Report (CSV)" to "रिपोर्ट (CSV)",
+    "Report saved" to "रिपोर्ट सहेजी गई",
+    "Could not save the report" to "रिपोर्ट सहेजी नहीं जा सकी",
+    "The CSV report lists every document and renewal cost, for a spreadsheet." to "CSV रिपोर्ट में हर दस्तावेज़ और नवीनीकरण की लागत स्प्रेडशीट के लिए दी जाती है।",
 )
 
 val KN: Map<String, String> = mapOf(
@@ -472,6 +476,10 @@ val KN: Map<String, String> = mapOf(
     "Wake the phone briefly for the daily check" to "ದೈನಂದಿನ ಪರಿಶೀಲನೆಗಾಗಿ ಫೋನ್ ಅನ್ನು ಸ್ವಲ್ಪ ಸಮಯ ಎಚ್ಚರಿಸುವುದು",
     "Restart reminders after the phone restarts" to "ಫೋನ್ ಮರುಪ್ರಾರಂಭವಾದ ನಂತರ ರಿಮೈಂಡರ್‌ಗಳನ್ನು ಮತ್ತೆ ಆರಂಭಿಸುವುದು",
     "Run the daily check reliably" to "ದೈನಂದಿನ ಪರಿಶೀಲನೆಯನ್ನು ನಂಬಿಕೆಯಿಂದ ನಡೆಸುವುದು",
+    "Report (CSV)" to "ವರದಿ (CSV)",
+    "Report saved" to "ವರದಿ ಉಳಿಸಲಾಗಿದೆ",
+    "Could not save the report" to "ವರದಿಯನ್ನು ಉಳಿಸಲು ಆಗಲಿಲ್ಲ",
+    "The CSV report lists every document and renewal cost, for a spreadsheet." to "CSV ವರದಿಯಲ್ಲಿ ಪ್ರತಿ ದಾಖಲೆ ಮತ್ತು ನವೀಕರಣ ವೆಚ್ಚ ಸ್ಪ್ರೆಡ್‌ಶೀಟ್‌ಗಾಗಿ ಇರುತ್ತದೆ.",
 )
 
 val TE: Map<String, String> = mapOf(
@@ -708,6 +716,10 @@ val TE: Map<String, String> = mapOf(
     "Wake the phone briefly for the daily check" to "రోజువారీ తనిఖీ కోసం ఫోన్‌ను కొంతసేపు మేల్కొలపడం",
     "Restart reminders after the phone restarts" to "ఫోన్ రీస్టార్ట్ అయ్యాక రిమైండర్లను మళ్లీ ప్రారంభించడం",
     "Run the daily check reliably" to "రోజువారీ తనిఖీని నమ్మకంగా నడపడం",
+    "Report (CSV)" to "నివేదిక (CSV)",
+    "Report saved" to "నివేదిక సేవ్ అయింది",
+    "Could not save the report" to "నివేదికను సేవ్ చేయలేకపోయాం",
+    "The CSV report lists every document and renewal cost, for a spreadsheet." to "CSV నివేదికలో ప్రతి పత్రం, పునరుద్ధరణ ఖర్చు స్ప్రెడ్‌షీట్ కోసం ఉంటాయి.",
 )
 
 val TA: Map<String, String> = mapOf(
@@ -944,4 +956,8 @@ val TA: Map<String, String> = mapOf(
     "Wake the phone briefly for the daily check" to "தினசரி சரிபார்ப்புக்காக ஃபோனை சிறிது நேரம் விழிக்கச் செய்தல்",
     "Restart reminders after the phone restarts" to "ஃபோன் மறுதொடக்கம் ஆனபின் நினைவூட்டல்களை மீண்டும் தொடங்குதல்",
     "Run the daily check reliably" to "தினசரி சரிபார்ப்பை நம்பகமாக இயக்குதல்",
+    "Report (CSV)" to "அறிக்கை (CSV)",
+    "Report saved" to "அறிக்கை சேமிக்கப்பட்டது",
+    "Could not save the report" to "அறிக்கையை சேமிக்க முடியவில்லை",
+    "The CSV report lists every document and renewal cost, for a spreadsheet." to "CSV அறிக்கையில் ஒவ்வொரு ஆவணமும் புதுப்பித்தல் செலவும் ஸ்ப்ரெட்ஷீட்டுக்காக இருக்கும்.",
 )

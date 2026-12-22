@@ -9,7 +9,19 @@ import java.time.LocalDate
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("renewwise", Context.MODE_PRIVATE)
 
-    fun loadVehicles(): List<Vehicle> = decode(prefs.getString(KEY_VEHICLES, "[]") ?: "[]")
+    /**
+     * Never throws: a damaged entry is skipped, and if the whole text is unreadable the raw text is kept
+     * under another key (so nothing is lost for good) and an empty list is returned instead of crashing the app.
+     */
+    fun loadVehicles(): List<Vehicle> {
+        val raw = prefs.getString(KEY_VEHICLES, "[]") ?: "[]"
+        return try {
+            decode(raw)
+        } catch (e: Exception) {
+            if (!prefs.contains(KEY_CORRUPT)) prefs.edit().putString(KEY_CORRUPT, raw).apply()
+            emptyList()
+        }
+    }
 
     fun saveVehicles(vehicles: List<Vehicle>) {
         prefs.edit().putString(KEY_VEHICLES, encode(vehicles)).apply()
@@ -52,6 +64,7 @@ class Store(context: Context) {
     fun saveOnboardingDone() { prefs.edit().putBoolean(KEY_ONBOARDED, true).apply() }
 
     companion object {
+        private const val KEY_CORRUPT = "vehicles_unreadable"
         private const val KEY_LAST_CHECK = "last_check"
         private const val KEY_LITE = "lite_mode"
         private const val KEY_LOCK = "app_lock"
@@ -99,12 +112,14 @@ class Store(context: Context) {
         }
 
         private fun vehiclesFromJson(array: JSONArray): List<Vehicle> =
-            (0 until array.length()).map { i ->
-                val o = array.getJSONObject(i)
-                val docsArray = o.getJSONArray("docs")
-                val docs = (0 until docsArray.length()).map { j -> docFromJson(docsArray.getJSONObject(j)) }
-                val type = runCatching { VehicleType.valueOf(o.optString("type", "CAR")) }.getOrDefault(VehicleType.CAR)
-                Vehicle(o.getString("id"), o.getString("name"), o.optString("reg", ""), docs, type, if (o.has("km")) o.getLong("km") else null)
+            (0 until array.length()).mapNotNull { i ->
+                runCatching {
+                    val o = array.getJSONObject(i)
+                    val docsArray = o.optJSONArray("docs") ?: JSONArray()
+                    val docs = (0 until docsArray.length()).mapNotNull { j -> runCatching { docFromJson(docsArray.getJSONObject(j)) }.getOrNull() }
+                    val type = runCatching { VehicleType.valueOf(o.optString("type", "CAR")) }.getOrDefault(VehicleType.CAR)
+                    Vehicle(o.getString("id"), o.getString("name"), o.optString("reg", ""), docs, type, if (o.has("km")) o.getLong("km") else null)
+                }.getOrNull()
             }
 
         private fun docToJson(d: Doc): JSONObject {

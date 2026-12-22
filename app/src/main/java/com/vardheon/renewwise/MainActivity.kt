@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -199,6 +200,17 @@ fun AppRoot(
                 } ?: false
             }.getOrDefault(false)
             toast(context, if (written) tr("Backup saved") else tr("Could not save the backup"))
+        }
+    }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            val written = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(renewalReportCsv(vehicles, today).toByteArray(Charsets.UTF_8))
+                    true
+                } ?: false
+            }.getOrDefault(false)
+            toast(context, if (written) tr("Report saved") else tr("Could not save the report"))
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -474,7 +486,7 @@ fun AppRoot(
                 Text(
                     tr("Your data stays on this phone. Save a backup file to keep it safe or move it to a new phone. ") +
                         tr("The file holds your vehicles, dates and costs. Photos and PDFs you attached stay on this phone and are not in the file. ") +
-                        tr("Restoring a backup replaces the vehicles on this phone."),
+                        tr("Restoring a backup replaces the vehicles on this phone.") + " " + tr("The CSV report lists every document and renewal cost, for a spreadsheet."),
                 )
             },
             confirmButton = {
@@ -484,10 +496,16 @@ fun AppRoot(
                 }) { Text(tr("Save backup")) }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    showBackup = false
-                    importLauncher.launch(arrayOf("*/*"))
-                }) { Text(tr("Restore")) }
+                Row {
+                    TextButton(onClick = {
+                        showBackup = false
+                        csvLauncher.launch("renewwise-report-${today}.csv")
+                    }) { Text(tr("Report (CSV)")) }
+                    TextButton(onClick = {
+                        showBackup = false
+                        importLauncher.launch(arrayOf("*/*"))
+                    }) { Text(tr("Restore")) }
+                }
             },
         )
     }
