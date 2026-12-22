@@ -27,6 +27,17 @@ class Store(context: Context) {
         prefs.edit().putString(KEY_VEHICLES, encode(vehicles)).apply()
     }
 
+    /**
+     * Saves off the main thread so tapping Save never janks the UI. One thread does all the writes, so they land in order.
+     * [done] runs on that thread afterwards.
+     */
+    fun saveVehiclesAsync(vehicles: List<Vehicle>, done: () -> Unit = {}) {
+        writer.execute {
+            saveVehicles(vehicles)
+            done()
+        }
+    }
+
     /** Reminder keys already sent (see [Doc.reminderKey]), so the same reminder is never repeated. */
     fun loadNotified(): Set<String> = prefs.getStringSet(KEY_NOTIFIED, emptySet())?.toSet() ?: emptySet()
 
@@ -64,6 +75,7 @@ class Store(context: Context) {
     fun saveOnboardingDone() { prefs.edit().putBoolean(KEY_ONBOARDED, true).apply() }
 
     companion object {
+        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "renewwise-store").apply { isDaemon = false } }
         private const val KEY_CORRUPT = "vehicles_unreadable"
         private const val KEY_LAST_CHECK = "last_check"
         private const val KEY_LITE = "lite_mode"

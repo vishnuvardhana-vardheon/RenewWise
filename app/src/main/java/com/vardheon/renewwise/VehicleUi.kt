@@ -98,6 +98,7 @@ fun VehicleScreen(
             )
         },
     ) { padding ->
+        val sortedDocs = remember(vehicle.docs) { vehicle.docs.sortedBy { it.expiry } }
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(bottom = 96.dp),
@@ -124,7 +125,7 @@ fun VehicleScreen(
                     )
                 }
             }
-            items(vehicle.docs.sortedBy { it.expiry }, key = { it.id }) { d ->
+            items(sortedDocs, key = { it.id }, contentType = { "doc" }) { d ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     DocCard(
                         d = d,

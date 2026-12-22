@@ -171,8 +171,7 @@ fun AppRoot(
 
     fun save(list: List<Vehicle>) {
         vehicles = list
-        store.saveVehicles(list)
-        NextRenewalWidget.refresh(context)
+        store.saveVehiclesAsync(list) { NextRenewalWidget.refresh(context) }
     }
 
     fun updateDoc(vehicleId: String, docId: String, change: (Doc) -> Doc) {

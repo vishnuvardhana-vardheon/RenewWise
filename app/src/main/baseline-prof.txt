@@ -1,0 +1,13 @@
+# Hand-written baseline profile: pre-compile the hot paths so the first launch and first scroll are smooth.
+HSPLcom/vardheon/renewwise/**->**(**)**
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/ui/**->**(**)**
+HSPLandroidx/compose/foundation/**->**(**)**
+HSPLandroidx/compose/material3/**->**(**)**
+HSPLandroidx/compose/animation/**->**(**)**
+HSPLandroidx/activity/compose/**->**(**)**
+Landroidx/compose/runtime/**;
+Landroidx/compose/ui/**;
+Landroidx/compose/foundation/**;
+Landroidx/compose/material3/**;
+Lcom/vardheon/renewwise/**;

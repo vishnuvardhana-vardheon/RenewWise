@@ -75,6 +75,8 @@ gradle.taskGraph.whenReady {
 }
 
 dependencies {
+    // Installs the baseline profile (src/main/baseline-prof.txt) so Compose code is pre-compiled: faster start, smoother first scrolls.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.06.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

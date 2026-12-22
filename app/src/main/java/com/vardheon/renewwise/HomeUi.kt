@@ -73,11 +73,14 @@ fun HomeScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val shown = remember(vehicles, query) { vehicles.search(query).sortedByUrgency() }
     val upcoming = remember(vehicles) { timeline(vehicles) }
-    val allDocs = vehicles.flatMap { it.docs }
-    val expired = allDocs.count { it.status(today) == Status.EXPIRED }
-    val soon = allDocs.count { it.status(today) == Status.DUE_SOON }
-    val valid = allDocs.size - expired - soon
-    val next = nextRenewal(vehicles, today)
+    val counts = remember(vehicles, today) {
+        val docs = vehicles.flatMap { it.docs }
+        val e = docs.count { it.status(today) == Status.EXPIRED }
+        val s = docs.count { it.status(today) == Status.DUE_SOON }
+        Triple(e, s, docs.size - e - s)
+    }
+    val (expired, soon, valid) = counts
+    val next = remember(vehicles, today) { nextRenewal(vehicles, today) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -158,7 +161,7 @@ fun HomeScreen(
                         )
                     }
                 }
-                items(shown, key = { it.id }) { v ->
+                items(shown, key = { it.id }, contentType = { "vehicle" }) { v ->
                     Box(Modifier.padding(horizontal = 16.dp)) {
                         VehicleCard(v, today, onClick = { onOpen(v.id) })
                     }
